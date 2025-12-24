@@ -75,31 +75,32 @@ class YahtzeeMetricsCallback(BaseCallback):
 
                 self.episode_count += 1
 
-                # Log to WandB every 100 episodes
+                # Log to WandB every 100 episodes (if WandB is enabled)
                 if self.episode_count % 100 == 0 and len(self.episode_final_scores) > 0:
-                    wandb.log(
-                        {
-                            "game/final_score_mean": np.mean(
-                                self.episode_final_scores[-100:]
-                            ),
-                            "game/final_score_std": np.std(
-                                self.episode_final_scores[-100:]
-                            ),
-                            "game/final_score_max": np.max(
-                                self.episode_final_scores[-100:]
-                            ),
-                            "game/turns_completed_mean": np.mean(
-                                self.episode_turns_completed[-100:]
-                            ),
-                            "game/upper_section_bonus_rate": self.episode_upper_bonus_count
-                            / self.episode_count,
-                            "game/invalid_move_rate": sum(
-                                1 for x in self.episode_invalid_moves[-100:] if x > 0
-                            )
-                            / min(100, len(self.episode_invalid_moves)),
-                        },
-                        step=self.num_timesteps,
-                    )
+                    if wandb.run is not None:
+                        wandb.log(
+                            {
+                                "game/final_score_mean": np.mean(
+                                    self.episode_final_scores[-100:]
+                                ),
+                                "game/final_score_std": np.std(
+                                    self.episode_final_scores[-100:]
+                                ),
+                                "game/final_score_max": np.max(
+                                    self.episode_final_scores[-100:]
+                                ),
+                                "game/turns_completed_mean": np.mean(
+                                    self.episode_turns_completed[-100:]
+                                ),
+                                "game/upper_section_bonus_rate": self.episode_upper_bonus_count
+                                / self.episode_count,
+                                "game/invalid_move_rate": sum(
+                                    1 for x in self.episode_invalid_moves[-100:] if x > 0
+                                )
+                                / min(100, len(self.episode_invalid_moves)),
+                            },
+                            step=self.num_timesteps,
+                        )
 
         return True
 
@@ -179,25 +180,26 @@ class ProfilingCallback(BaseCallback):
             self.num_timesteps / self.total_time if self.total_time > 0 else 0
         )
 
-        # Log to WandB
-        wandb.log(
-            {
-                # Time breakdowns (milliseconds)
-                "perf/rollout_time_ms": self.rollout_time
-                * 1000
-                / self.updates_since_log,
-                "perf/train_time_ms": self.train_time * 1000 / self.updates_since_log,
-                "perf/overhead_time_ms": overhead_time * 1000 / self.updates_since_log,
-                "perf/total_time_ms": self.total_time * 1000 / self.updates_since_log,
-                # Utilization percentages
-                "perf/rollout_pct": rollout_pct,
-                "perf/train_pct": train_pct,
-                "perf/overhead_pct": overhead_pct,
-                # Throughput
-                "perf/steps_per_sec": steps_per_sec,
-            },
-            step=self.num_timesteps,
-        )
+        # Log to WandB (if enabled)
+        if wandb.run is not None:
+            wandb.log(
+                {
+                    # Time breakdowns (milliseconds)
+                    "perf/rollout_time_ms": self.rollout_time
+                    * 1000
+                    / self.updates_since_log,
+                    "perf/train_time_ms": self.train_time * 1000 / self.updates_since_log,
+                    "perf/overhead_time_ms": overhead_time * 1000 / self.updates_since_log,
+                    "perf/total_time_ms": self.total_time * 1000 / self.updates_since_log,
+                    # Utilization percentages
+                    "perf/rollout_pct": rollout_pct,
+                    "perf/train_pct": train_pct,
+                    "perf/overhead_pct": overhead_pct,
+                    # Throughput
+                    "perf/steps_per_sec": steps_per_sec,
+                },
+                step=self.num_timesteps,
+            )
 
         # Reset accumulators
         self.rollout_time = 0.0
@@ -254,24 +256,27 @@ def train(
         seed: Random seed
         load_model_path: Path to existing model to continue training (optional)
     """
-    # Initialize WandB
-    run = wandb.init(
-        project=wandb_project,
-        config={
-            "total_timesteps": total_timesteps,
-            "learning_rate": learning_rate,
-            "batch_size": batch_size,
-            "gamma": gamma,
-            "ent_coef": ent_coef,
-            "gae_lambda": gae_lambda,
-            "n_steps": n_steps,
-            "n_envs": n_envs,
-            "invalid_move_penalty": invalid_move_penalty,
-            "algorithm": "PPO",
-            "env": "Yahtzee",
-        },
-        sync_tensorboard=True,
-    )
+    # Initialize WandB (if enabled)
+    if wandb_project is not None:
+        run = wandb.init(
+            project=wandb_project,
+            config={
+                "total_timesteps": total_timesteps,
+                "learning_rate": learning_rate,
+                "batch_size": batch_size,
+                "gamma": gamma,
+                "ent_coef": ent_coef,
+                "gae_lambda": gae_lambda,
+                "n_steps": n_steps,
+                "n_envs": n_envs,
+                "invalid_move_penalty": invalid_move_penalty,
+                "algorithm": "PPO",
+                "env": "Yahtzee",
+            },
+            sync_tensorboard=True,
+        )
+    else:
+        run = None
 
     # Create vectorized environment
     env = DummyVecEnv(
@@ -318,24 +323,29 @@ def train(
             gae_lambda=gae_lambda,
             ent_coef=ent_coef,
             verbose=1,
-            tensorboard_log=f"runs/{run.id}",
+            tensorboard_log=f"runs/{run.id}" if run is not None else None,
             seed=seed,
             policy_kwargs=policy_kwargs,
         )
 
     # Set up callbacks
-    wandb_callback = WandbCallback(
-        model_save_path=f"{save_path}/{run.id}",
-        verbose=2,
-    )
+    callbacks = []
+    if run is not None:
+        wandb_callback = WandbCallback(
+            model_save_path=f"{save_path}/{run.id}",
+            verbose=2,
+        )
+        callbacks.append(wandb_callback)
+
     yahtzee_callback = YahtzeeMetricsCallback(verbose=1)
     profiling_callback = ProfilingCallback(log_freq=1, verbose=1)
+    callbacks.extend([yahtzee_callback, profiling_callback])
 
     # Train the model
     print(f"Starting training for {total_timesteps} timesteps...")
     model.learn(
         total_timesteps=total_timesteps,
-        callback=[wandb_callback, yahtzee_callback, profiling_callback],
+        callback=callbacks,
         progress_bar=True,
     )
 
@@ -343,8 +353,9 @@ def train(
     model.save(f"{save_path}/final_model")
     print(f"Model saved to {save_path}/final_model")
 
-    # Close WandB run
-    run.finish()
+    # Close WandB run (if enabled)
+    if run is not None:
+        run.finish()
 
     return model
 
