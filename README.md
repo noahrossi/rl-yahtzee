@@ -1,0 +1,197 @@
+# Yahtzee RL with PPO
+
+A Reinforcement Learning agent trained to play Yahtzee using Proximal Policy Optimization (PPO) from Stable Baselines3.
+
+## Overview
+
+This project implements a Gymnasium environment for Yahtzee and trains an RL agent to maximize the total score. The agent learns valid moves through a penalty-based reward system without explicit action masking.
+
+### Key Features
+
+- **Gymnasium Environment**: Custom `YahtzeeEnv` with 45-action space (32 dice-keeping patterns + 13 scoring categories)
+- **PPO Training**: Uses Stable Baselines3 with WandB integration for experiment tracking
+- **Comprehensive Testing**: Unit tests for game engine and environment
+- **Rich Visualization**: Beautiful terminal output for game evaluation using Rich library
+
+## Installation
+
+This project uses `uv` for dependency management:
+
+```bash
+# Install dependencies
+uv pip install -e .
+
+# Or with pip
+pip install -e .
+```
+
+## Project Structure
+
+```
+rl-yahtzee/
+├── src/
+│   ├── yahtzee_engine.py    # Game logic and scoring
+│   └── yahtzee_env.py        # Gymnasium environment
+├── tests/
+│   ├── test_yahtzee_engine.py
+│   └── test_yahtzee_env.py
+├── train.py                  # Training script
+├── eval.py                   # Evaluation script
+└── pyproject.toml
+```
+
+## Usage
+
+### Running Tests
+
+```bash
+# Run all tests
+pytest
+
+# Run with verbose output
+pytest -v
+
+# Run specific test file
+pytest tests/test_yahtzee_engine.py
+```
+
+### Training
+
+Train a PPO agent on Yahtzee:
+
+```bash
+# Basic training (1M timesteps)
+python train.py
+
+# Custom training parameters
+python train.py --timesteps 2000000 --lr 3e-4 --ent-coef 0.01 --n-envs 8
+
+# All available options
+python train.py --help
+```
+
+Training parameters:
+- `--timesteps`: Total timesteps to train (default: 1,000,000)
+- `--lr`: Learning rate (default: 3e-4)
+- `--batch-size`: Batch size (default: 64)
+- `--gamma`: Discount factor (default: 1.0)
+- `--ent-coef`: Entropy coefficient for exploration (default: 0.01)
+- `--n-steps`: Steps per update (default: 2048)
+- `--n-envs`: Number of parallel environments (default: 4)
+- `--seed`: Random seed (default: 42)
+- `--project`: WandB project name (default: yahtzee-rl)
+- `--save-path`: Model save directory (default: models/ppo_yahtzee)
+
+### Evaluation
+
+Evaluate a trained model:
+
+```bash
+# Play 10 games with detailed output
+python eval.py models/ppo_yahtzee/final_model
+
+# Play 100 games (summary only)
+python eval.py models/ppo_yahtzee/final_model --n-games 100 --quiet
+
+# All available options
+python eval.py --help
+```
+
+## Environment Details
+
+### Action Space: `Discrete(45)`
+
+- **Actions 0-31**: Keep/re-roll patterns (power set of 5 dice)
+  - Each bit in the binary representation indicates keep (1) or re-roll (0)
+  - Example: Action 0 (0b00000) = re-roll all, Action 31 (0b11111) = keep all
+
+- **Actions 32-44**: Score in category
+  - 32-37: Upper Section (Aces, Twos, Threes, Fours, Fives, Sixes)
+  - 38: Three of a Kind
+  - 39: Four of a Kind
+  - 40: Full House
+  - 41: Small Straight
+  - 42: Large Straight
+  - 43: Yahtzee
+  - 44: Chance
+
+### Observation Space: `Box(46,)`
+
+- **Indices 0-29**: Current dice (5 dice × 6D one-hot encoding)
+- **Indices 30-42**: Scorecard (13 values, -1 for empty, 0+ for filled)
+- **Indices 43-45**: Roll counter (3D one-hot for Roll 1/2/3)
+
+### Rewards
+
+- **Scoring**: Points earned for the category scored
+- **Upper Section Bonus**: +35 when upper section sum ≥ 63
+- **Invalid Move Penalty**: -500 (terminates episode)
+
+### Invalid Moves
+
+The following actions terminate the episode with a -500 penalty:
+- Selecting a scoring category that's already filled
+- Attempting to re-roll after Roll 3
+- Action number out of range
+
+## Metrics Tracked
+
+The training script tracks the following metrics in WandB:
+
+### Standard RL Metrics
+- `train/entropy_loss`
+- `train/value_loss`
+- `rollout/ep_rew_mean`
+
+### Custom Yahtzee Metrics
+- `game/final_score_mean`: Average Yahtzee score
+- `game/final_score_max`: Best score achieved
+- `game/turns_completed_mean`: Average turns before termination
+- `game/upper_section_bonus_rate`: % of games earning the +35 bonus
+- `game/invalid_move_rate`: % of games ending in invalid moves
+
+## Implementation Notes
+
+### Design Decisions
+
+1. **No Action Masking**: The agent learns valid moves through penalties rather than masked actions
+2. **Unsorted Dice**: Dice are presented in roll order to force the agent to learn spatial invariance
+3. **Gamma = 1.0**: Yahtzee is a finite-horizon game, so we use no discounting
+4. **High Entropy Coefficient**: Set to 0.01 to encourage exploration of the large action space
+
+### Limitations
+
+- **Yahtzee Bonuses**: The extra 100 points for subsequent Yahtzees after the first are not implemented
+- **Joker Rules**: Not implemented in this version
+
+## Example Game Output
+
+```
+Turn 1/13, Roll 1/3
+Dice: [5, 3, 2, 5, 4]
+Kept [5, 5], Re-rolled [3, 2, 4]
+
+Turn 1/13, Roll 2/3
+Dice: [5, 5, 1, 6, 2]
+Kept [5, 5], Re-rolled [1, 6, 2]
+
+Turn 1/13, Roll 3/3
+Dice: [5, 5, 5, 3, 1]
+Scored in 'Three of a Kind': 19 points
+
+...
+
+TOTAL SCORE: 245
+```
+
+## License
+
+MIT
+
+## Contributing
+
+Contributions are welcome! Please ensure all tests pass before submitting a PR:
+
+```bash
+pytest -v
+```

@@ -1,0 +1,235 @@
+"""
+Gymnasium environment for Yahtzee.
+"""
+
+import gymnasium as gym
+from gymnasium import spaces
+import numpy as np
+from typing import Dict, Tuple, Any, List, Optional
+
+from src.yahtzee_engine import (
+    calculate_score,
+    decode_keep_action,
+    check_upper_section_bonus,
+    calculate_upper_section_total,
+    UPPER_SECTION_BONUS,
+    CATEGORIES,
+)
+
+
+class YahtzeeEnv(gym.Env):
+    """
+    Gymnasium environment for Yahtzee.
+
+    Action Space: Discrete(45)
+        - 0-31: Keep/re-roll actions (power set of 5 dice)
+        - 32-44: Score in category (13 categories)
+
+    Observation Space: Box(46,)
+        - 0-29: Current dice (5 dice x 6-dimensional one-hot)
+        - 30-42: Scorecard (13 values, -1 for empty, 0+ for filled)
+        - 43-45: Roll counter (3-dimensional one-hot for Roll 1/2/3)
+    """
+
+    metadata = {"render_modes": ["human"]}
+
+    def __init__(self, render_mode: Optional[str] = None, invalid_move_penalty: float = -500.0):
+        super().__init__()
+
+        # Action space: 0-31 (keep/re-roll), 32-44 (score)
+        self.action_space = spaces.Discrete(45)
+
+        # Observation space: 46 dimensions
+        # We'll use a Box with float32 values
+        self.observation_space = spaces.Box(
+            low=-1.0, high=6.0, shape=(46,), dtype=np.float32
+        )
+
+        self.render_mode = render_mode
+        self.invalid_move_penalty = invalid_move_penalty
+
+        # Game state
+        self.dice: np.ndarray = np.zeros(5, dtype=np.int32)
+        self.scorecard: Dict[int, int] = {}  # Maps category action (32-44) to score
+        self.roll_counter: int = 0  # 0 = Roll 1, 1 = Roll 2, 2 = Roll 3
+        self.upper_bonus_earned: bool = False
+        self.total_score: int = 0
+
+        # Episode tracking
+        self.invalid_move_count: int = 0
+        self.turns_completed: int = 0
+
+        # RNG
+        self.np_random = None
+        self.seed()
+
+    def seed(self, seed: Optional[int] = None):
+        """Set random seed."""
+        self.np_random, seed = gym.utils.seeding.np_random(seed)
+        return [seed]
+
+    def reset(
+        self, seed: Optional[int] = None, options: Optional[Dict] = None
+    ) -> Tuple[np.ndarray, Dict]:
+        """Reset the environment to start a new game."""
+        super().reset(seed=seed)
+
+        if seed is not None:
+            self.seed(seed)
+
+        # Initialize scorecard with -1 for all categories (empty)
+        self.scorecard = {i: -1 for i in range(32, 45)}
+
+        # Roll initial dice
+        self.dice = self.np_random.integers(1, 7, size=5, dtype=np.int32)
+        self.roll_counter = 0  # We're on Roll 1
+
+        # Reset tracking
+        self.upper_bonus_earned = False
+        self.total_score = 0
+        self.invalid_move_count = 0
+        self.turns_completed = 0
+
+        observation = self._get_observation()
+        info = self._get_info()
+
+        return observation, info
+
+    def _get_observation(self) -> np.ndarray:
+        """
+        Construct the 46-dimensional observation.
+
+        Layout:
+            - 0-29: Current dice (5 dice x 6D one-hot)
+            - 30-42: Scorecard (13 values)
+            - 43-45: Roll counter (3D one-hot)
+        """
+        obs = np.zeros(46, dtype=np.float32)
+
+        # Dice: one-hot encoding (5 dice x 6 dimensions = 30)
+        for i, die_value in enumerate(self.dice):
+            # die_value is 1-6, so index is die_value-1 (0-5)
+            one_hot_idx = i * 6 + (die_value - 1)
+            obs[one_hot_idx] = 1.0
+
+        # Scorecard: 13 values (indices 30-42)
+        for i, category_action in enumerate(range(32, 45)):
+            obs[30 + i] = float(self.scorecard[category_action])
+
+        # Roll counter: one-hot (indices 43-45)
+        obs[43 + self.roll_counter] = 1.0
+
+        return obs
+
+    def _get_info(self) -> Dict:
+        """Get additional info dict."""
+        return {
+            "dice": self.dice.copy(),
+            "scorecard": self.scorecard.copy(),
+            "roll_counter": self.roll_counter + 1,  # 1-indexed for humans
+            "turns_completed": self.turns_completed,
+            "total_score": self.total_score,
+            "upper_bonus_earned": self.upper_bonus_earned,
+        }
+
+    def _is_game_over(self) -> bool:
+        """Check if all categories have been filled."""
+        return all(score != -1 for score in self.scorecard.values())
+
+    def step(self, action: int) -> Tuple[np.ndarray, float, bool, bool, Dict]:
+        """
+        Execute one step in the environment.
+
+        Args:
+            action: Integer from 0-44
+
+        Returns:
+            observation, reward, terminated, truncated, info
+        """
+        terminated = False
+        truncated = False
+        reward = 0.0
+        info = {}
+
+        # Check for invalid actions
+        if action < 0 or action >= 45:
+            # Invalid action number
+            reward = self.invalid_move_penalty
+            terminated = True
+            info = self._get_info()
+            info["invalid_action"] = "action_out_of_range"
+            return self._get_observation(), reward, terminated, truncated, info
+
+        # Handle re-roll actions (0-31)
+        if action <= 31:
+            # Check if we can still re-roll
+            if self.roll_counter >= 2:  # Already at Roll 3
+                reward = self.invalid_move_penalty
+                terminated = True
+                info = self._get_info()
+                info["invalid_action"] = "reroll_after_roll_3"
+                self.invalid_move_count += 1
+                return self._get_observation(), reward, terminated, truncated, info
+
+            # Valid re-roll: decode and apply
+            kept = decode_keep_action(action)
+            for i in range(5):
+                if not kept[i]:  # Re-roll this die
+                    self.dice[i] = self.np_random.integers(1, 7)
+
+            # Increment roll counter
+            self.roll_counter += 1
+
+            # No reward for re-rolling
+            reward = 0.0
+
+        # Handle scoring actions (32-44)
+        else:
+            # Check if category is already filled
+            if self.scorecard[action] != -1:
+                reward = self.invalid_move_penalty
+                terminated = True
+                info = self._get_info()
+                info["invalid_action"] = "category_already_filled"
+                self.invalid_move_count += 1
+                return self._get_observation(), reward, terminated, truncated, info
+
+            # Valid scoring action
+            score = calculate_score(self.dice.tolist(), action)
+            self.scorecard[action] = score
+            reward = float(score)
+
+            # Check for upper section bonus
+            # Only add bonus once when threshold is reached
+            if not self.upper_bonus_earned:
+                if check_upper_section_bonus(self.scorecard):
+                    reward += UPPER_SECTION_BONUS
+                    self.upper_bonus_earned = True
+
+            # Update total score
+            self.total_score += int(reward)
+
+            # Increment turns completed
+            self.turns_completed += 1
+
+            # Check if game is over
+            if self._is_game_over():
+                terminated = True
+            else:
+                # Start next turn: roll new dice, reset counter
+                self.dice = self.np_random.integers(1, 7, size=5, dtype=np.int32)
+                self.roll_counter = 0
+
+        info = self._get_info()
+        observation = self._get_observation()
+
+        return observation, reward, terminated, truncated, info
+
+    def render(self):
+        """Render the current state (optional)."""
+        if self.render_mode == "human":
+            from src.yahtzee_engine import format_dice, format_scorecard
+
+            print(f"\nRoll {self.roll_counter + 1}/3")
+            print(f"Dice: {format_dice(self.dice.tolist())}")
+            print(format_scorecard(self.scorecard))

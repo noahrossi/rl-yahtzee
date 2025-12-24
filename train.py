@@ -1,0 +1,410 @@
+"""
+Training script for Yahtzee RL agent using PPO and WandB.
+"""
+
+import argparse
+import time
+
+import gymnasium as gym
+import numpy as np
+import psutil
+import torch as th
+from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.monitor import Monitor
+from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
+from stable_baselines3.common.vec_env import DummyVecEnv
+from wandb.integration.sb3 import WandbCallback
+
+import wandb
+from src.yahtzee_env import YahtzeeEnv
+
+
+class YahtzeeFeatureExtractor(BaseFeaturesExtractor):
+    def __init__(self, observation_space, features_dim=128):
+        super().__init__(observation_space, features_dim)
+        # The input dim is automatically inferred from the env
+        n_input = observation_space.shape[0]
+
+        self.shared_net = th.nn.Sequential(
+            th.nn.Linear(n_input, features_dim),
+            th.nn.ReLU(),
+        )
+
+    def forward(self, observations):
+        return self.shared_net(observations)
+
+
+class YahtzeeMetricsCallback(BaseCallback):
+    """
+    Custom callback for tracking Yahtzee-specific metrics.
+    """
+
+    def __init__(self, verbose=0):
+        super().__init__(verbose)
+        self.episode_final_scores = []
+        self.episode_invalid_moves = []
+        self.episode_turns_completed = []
+        self.episode_upper_bonus_count = 0
+        self.episode_count = 0
+
+    def _on_step(self) -> bool:
+        # Check if episode ended
+        for i, done in enumerate(self.locals.get("dones", [])):
+            if done:
+                info = self.locals["infos"][i]
+
+                # Track final score (excluding penalty)
+                final_score = info.get("total_score", 0)
+                self.episode_final_scores.append(final_score)
+
+                # Track turns completed
+                turns = info.get("turns_completed", 0)
+                self.episode_turns_completed.append(turns)
+
+                # Track invalid moves
+                # If the game ended early, it was an invalid move
+                if turns < 13:
+                    self.episode_invalid_moves.append(turns)
+                else:
+                    self.episode_invalid_moves.append(0)  # No invalid moves
+
+                # Track upper section bonus
+                if info.get("upper_bonus_earned", False):
+                    self.episode_upper_bonus_count += 1
+
+                self.episode_count += 1
+
+                # Log to WandB every 100 episodes
+                if self.episode_count % 100 == 0 and len(self.episode_final_scores) > 0:
+                    wandb.log(
+                        {
+                            "game/final_score_mean": np.mean(
+                                self.episode_final_scores[-100:]
+                            ),
+                            "game/final_score_std": np.std(
+                                self.episode_final_scores[-100:]
+                            ),
+                            "game/final_score_max": np.max(
+                                self.episode_final_scores[-100:]
+                            ),
+                            "game/turns_completed_mean": np.mean(
+                                self.episode_turns_completed[-100:]
+                            ),
+                            "game/upper_section_bonus_rate": self.episode_upper_bonus_count
+                            / self.episode_count,
+                            "game/invalid_move_rate": sum(
+                                1 for x in self.episode_invalid_moves[-100:] if x > 0
+                            )
+                            / min(100, len(self.episode_invalid_moves)),
+                        },
+                        step=self.num_timesteps,
+                    )
+
+        return True
+
+
+class ProfilingCallback(BaseCallback):
+    """Track performance metrics and bottlenecks."""
+
+    def __init__(self, log_freq=1, verbose=0):
+        super().__init__(verbose)
+        self.log_freq = log_freq  # Log every N updates
+
+        # Timing state
+        self.rollout_start_time = None
+        self.rollout_end_time = None
+        self.last_log_time = None
+
+        # Accumulators
+        self.rollout_time = 0.0
+        self.train_time = 0.0
+        self.total_time = 0.0
+        self.updates_since_log = 0
+
+        # Process handle for CPU monitoring
+        self.process = psutil.Process()
+
+    def _on_training_start(self):
+        """Called at start of training."""
+        self.last_log_time = time.perf_counter()
+        return True
+
+    def _on_rollout_start(self):
+        """Called before rollout collection begins."""
+        # If we have a previous rollout_end, compute train time
+        if self.rollout_end_time is not None:
+            self.train_time += time.perf_counter() - self.rollout_end_time
+
+        self.rollout_start_time = time.perf_counter()
+        return True
+
+    def _on_rollout_end(self):
+        """Called after rollout collection completes."""
+        self.rollout_end_time = time.perf_counter()
+        self.rollout_time += self.rollout_end_time - self.rollout_start_time
+        self.updates_since_log += 1
+
+        # Log metrics at specified frequency
+        if self.updates_since_log >= self.log_freq:
+            self._log_metrics()
+
+        return True
+
+    def _on_step(self) -> bool:
+        """Called after each environment step (required by BaseCallback)."""
+        return True
+
+    def _log_metrics(self):
+        """Compute and log performance metrics to WandB."""
+        current_time = time.perf_counter()
+        self.total_time = current_time - self.last_log_time
+
+        # Compute overhead
+        overhead_time = self.total_time - self.rollout_time - self.train_time
+
+        # Compute percentages
+        rollout_pct = (
+            (self.rollout_time / self.total_time * 100) if self.total_time > 0 else 0
+        )
+        train_pct = (
+            (self.train_time / self.total_time * 100) if self.total_time > 0 else 0
+        )
+        overhead_pct = (
+            (overhead_time / self.total_time * 100) if self.total_time > 0 else 0
+        )
+
+        # Compute throughput
+        steps_per_sec = (
+            self.num_timesteps / self.total_time if self.total_time > 0 else 0
+        )
+
+        # Log to WandB
+        wandb.log(
+            {
+                # Time breakdowns (milliseconds)
+                "perf/rollout_time_ms": self.rollout_time
+                * 1000
+                / self.updates_since_log,
+                "perf/train_time_ms": self.train_time * 1000 / self.updates_since_log,
+                "perf/overhead_time_ms": overhead_time * 1000 / self.updates_since_log,
+                "perf/total_time_ms": self.total_time * 1000 / self.updates_since_log,
+                # Utilization percentages
+                "perf/rollout_pct": rollout_pct,
+                "perf/train_pct": train_pct,
+                "perf/overhead_pct": overhead_pct,
+                # Throughput
+                "perf/steps_per_sec": steps_per_sec,
+            },
+            step=self.num_timesteps,
+        )
+
+        # Reset accumulators
+        self.rollout_time = 0.0
+        self.train_time = 0.0
+        self.updates_since_log = 0
+        self.last_log_time = current_time
+
+        return True
+
+
+def make_env(seed=None, invalid_move_penalty=-500.0):
+    """Create and wrap the environment."""
+
+    def _init():
+        env = YahtzeeEnv(invalid_move_penalty=invalid_move_penalty)
+        env = Monitor(env)
+        if seed is not None:
+            env.reset(seed=seed)
+        return env
+
+    return _init
+
+
+def train(
+    total_timesteps=1_000_000,
+    learning_rate=3e-4,
+    batch_size=64,
+    gamma=1.0,
+    ent_coef=0.01,
+    gae_lambda=0.95,
+    n_steps=2048,
+    n_envs=4,
+    invalid_move_penalty=-500.0,
+    wandb_project="yahtzee-rl",
+    save_path="models/ppo_yahtzee",
+    seed=42,
+    load_model_path=None,
+):
+    """
+    Train a PPO agent on Yahtzee.
+
+    Args:
+        total_timesteps: Total number of timesteps to train
+        learning_rate: Learning rate for PPO
+        batch_size: Batch size for PPO
+        gamma: Discount factor
+        ent_coef: Entropy coefficient (important for exploration)
+        gae_lambda: GAE lambda parameter for advantage estimation
+        n_steps: Number of steps to collect before update
+        n_envs: Number of parallel environments
+        invalid_move_penalty: Penalty for invalid moves
+        wandb_project: WandB project name
+        save_path: Path to save the model
+        seed: Random seed
+        load_model_path: Path to existing model to continue training (optional)
+    """
+    # Initialize WandB
+    run = wandb.init(
+        project=wandb_project,
+        config={
+            "total_timesteps": total_timesteps,
+            "learning_rate": learning_rate,
+            "batch_size": batch_size,
+            "gamma": gamma,
+            "ent_coef": ent_coef,
+            "gae_lambda": gae_lambda,
+            "n_steps": n_steps,
+            "n_envs": n_envs,
+            "invalid_move_penalty": invalid_move_penalty,
+            "algorithm": "PPO",
+            "env": "Yahtzee",
+        },
+        sync_tensorboard=True,
+    )
+
+    # Create vectorized environment
+    env = DummyVecEnv(
+        [
+            make_env(seed=seed + i, invalid_move_penalty=invalid_move_penalty)
+            for i in range(n_envs)
+        ]
+    )
+
+    # Create or load PPO model
+    if load_model_path:
+        print(f"Loading existing model from {load_model_path}...")
+        model = PPO.load(load_model_path, env=env)
+        # Update hyperparameters if specified
+        model.learning_rate = learning_rate
+        model.batch_size = batch_size
+        model.gamma = gamma
+        model.ent_coef = ent_coef
+        model.gae_lambda = gae_lambda
+        model.n_steps = n_steps
+        print(
+            "Model loaded successfully. Continuing training with updated hyperparameters."
+        )
+    else:
+        print("Creating new PPO model...")
+
+        policy_kwargs = dict(
+            features_extractor_class=YahtzeeFeatureExtractor,
+            features_extractor_kwargs=dict(features_dim=128),
+            net_arch=dict(
+                pi=[256, 256],
+                vf=[256, 256],
+            ),
+            activation_fn=th.nn.ReLU,
+        )
+
+        model = PPO(
+            "MlpPolicy",
+            env,
+            learning_rate=learning_rate,
+            n_steps=n_steps,
+            batch_size=batch_size,
+            gamma=gamma,
+            gae_lambda=gae_lambda,
+            ent_coef=ent_coef,
+            verbose=1,
+            tensorboard_log=f"runs/{run.id}",
+            seed=seed,
+            policy_kwargs=policy_kwargs,
+        )
+
+    # Set up callbacks
+    wandb_callback = WandbCallback(
+        model_save_path=f"{save_path}/{run.id}",
+        verbose=2,
+    )
+    yahtzee_callback = YahtzeeMetricsCallback(verbose=1)
+    profiling_callback = ProfilingCallback(log_freq=1, verbose=1)
+
+    # Train the model
+    print(f"Starting training for {total_timesteps} timesteps...")
+    model.learn(
+        total_timesteps=total_timesteps,
+        callback=[wandb_callback, yahtzee_callback, profiling_callback],
+        progress_bar=True,
+    )
+
+    # Save final model
+    model.save(f"{save_path}/final_model")
+    print(f"Model saved to {save_path}/final_model")
+
+    # Close WandB run
+    run.finish()
+
+    return model
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train Yahtzee RL agent")
+    parser.add_argument(
+        "--timesteps", type=int, default=1_000_000, help="Total timesteps"
+    )
+    parser.add_argument("--lr", type=float, default=3e-4, help="Learning rate")
+    parser.add_argument("--batch-size", type=int, default=64, help="Batch size")
+    parser.add_argument("--gamma", type=float, default=1.0, help="Discount factor")
+    parser.add_argument(
+        "--ent-coef", type=float, default=0.01, help="Entropy coefficient"
+    )
+    parser.add_argument(
+        "--gae-lambda", type=float, default=0.95, help="GAE lambda parameter"
+    )
+    parser.add_argument("--n-steps", type=int, default=2048, help="Steps per update")
+    parser.add_argument(
+        "--n-envs", type=int, default=4, help="Number of parallel environments"
+    )
+    parser.add_argument(
+        "--invalid-move-penalty",
+        type=float,
+        default=-500.0,
+        help="Penalty for invalid moves",
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    parser.add_argument(
+        "--project", type=str, default="yahtzee-rl", help="WandB project name"
+    )
+    parser.add_argument(
+        "--save-path", type=str, default="models/ppo_yahtzee", help="Model save path"
+    )
+    parser.add_argument(
+        "--load-model",
+        type=str,
+        default=None,
+        help="Path to existing model to continue training",
+    )
+
+    args = parser.parse_args()
+
+    train(
+        total_timesteps=args.timesteps,
+        learning_rate=args.lr,
+        batch_size=args.batch_size,
+        gamma=args.gamma,
+        ent_coef=args.ent_coef,
+        gae_lambda=args.gae_lambda,
+        n_steps=args.n_steps,
+        n_envs=args.n_envs,
+        invalid_move_penalty=args.invalid_move_penalty,
+        wandb_project=args.project,
+        save_path=args.save_path,
+        seed=args.seed,
+        load_model_path=args.load_model,
+    )
+
+
+if __name__ == "__main__":
+    main()
