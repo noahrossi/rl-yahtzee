@@ -107,7 +107,8 @@ class YahtzeeEnv(gym.Env):
         obs = np.zeros(46, dtype=np.float32)
 
         # Dice: one-hot encoding (5 dice x 6 dimensions = 30)
-        for i, die_value in enumerate(self.dice):
+        # Sort dice so equivalent hands have identical representations
+        for i, die_value in enumerate(sorted(self.dice)):
             # die_value is 1-6, so index is die_value-1 (0-5)
             one_hot_idx = i * 6 + (die_value - 1)
             obs[one_hot_idx] = 1.0
