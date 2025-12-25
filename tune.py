@@ -45,8 +45,8 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
     learning_rate = trial.suggest_float("learning_rate", 1e-5, 1e-3, log=True)
     gamma = trial.suggest_float("gamma", 0.95, 1.0)
     ent_coef = trial.suggest_float("ent_coef", 1e-4, 0.1, log=True)
-    gae_lambda = trial.suggest_float("gae_lambda", 0.9, 0.99)
-    invalid_move_penalty = trial.suggest_float("invalid_move_penalty", -1000.0, -100.0)
+    gae_lambda = trial.suggest_float("gae_lambda", 0.2, 0.99)
+    invalid_move_penalty = trial.suggest_float("invalid_move_penalty", -1000.0, 0)
 
     # 2. Create unique save path for this trial
     trial_save_path = f"{config['base_save_path']}/trial_{trial.number}"
