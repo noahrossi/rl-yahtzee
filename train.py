@@ -4,12 +4,15 @@ Training script for Yahtzee RL agent using PPO and WandB.
 
 import argparse
 import time
+from typing import Optional
 
 import gymnasium as gym
 import numpy as np
+import optuna
 import psutil
 import torch as th
-from stable_baselines3 import PPO
+from sb3_contrib import MaskablePPO
+from sb3_contrib.common.wrappers import ActionMasker
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
@@ -210,6 +213,67 @@ class ProfilingCallback(BaseCallback):
         return True
 
 
+class OptunaPruningCallback(BaseCallback):
+    """
+    Callback for Optuna pruning during hyperparameter tuning.
+    Periodically evaluates the model and reports to Optuna.
+    """
+
+    def __init__(
+        self,
+        trial: optuna.Trial,
+        eval_freq: int = 100_000,
+        n_eval_games: int = 20,
+        verbose: int = 0,
+    ):
+        super().__init__(verbose)
+        self.trial = trial
+        self.eval_freq = eval_freq
+        self.n_eval_games = n_eval_games
+        self.last_eval_step = 0
+
+    def _on_step(self) -> bool:
+        # Check if it's time to evaluate
+        if self.num_timesteps - self.last_eval_step >= self.eval_freq:
+            self.last_eval_step = self.num_timesteps
+
+            # Evaluate current policy
+            mean_score = self._evaluate()
+
+            # Report to Optuna
+            checkpoint = self.num_timesteps // self.eval_freq
+            self.trial.report(mean_score, step=checkpoint)
+
+            if self.verbose:
+                print(f"Checkpoint {checkpoint}: mean_score={mean_score:.1f}")
+
+            # Check if should prune
+            if self.trial.should_prune():
+                raise optuna.TrialPruned()
+
+        return True
+
+    def _evaluate(self) -> float:
+        """Run evaluation games and return mean score."""
+        env = YahtzeeEnv()
+        scores = []
+
+        for _ in range(self.n_eval_games):
+            obs, info = env.reset()
+            done = False
+
+            while not done:
+                action, _ = self.model.predict(
+                    obs, deterministic=True, action_masks=env.action_masks()
+                )
+                obs, reward, terminated, truncated, info = env.step(int(action))
+                done = terminated or truncated
+
+            scores.append(info["total_score"])
+
+        return float(np.mean(scores))
+
+
 def make_env(seed=None, invalid_move_penalty=-500.0):
     """Create and wrap the environment with action masking."""
 
@@ -238,6 +302,14 @@ def train(
     save_path="models/ppo_yahtzee",
     seed=42,
     load_model_path=None,
+    # Network architecture params
+    features_dim=128,
+    net_arch_layers=2,
+    net_arch_dim=256,
+    # Optuna pruning
+    trial: Optional[optuna.Trial] = None,
+    prune_eval_freq: int = 100_000,
+    prune_n_eval_games: int = 20,
 ):
     """
     Train a PPO agent on Yahtzee.
@@ -256,6 +328,12 @@ def train(
         save_path: Path to save the model
         seed: Random seed
         load_model_path: Path to existing model to continue training (optional)
+        features_dim: Feature extractor output dimension
+        net_arch_layers: Number of hidden layers in policy/value networks
+        net_arch_dim: Hidden layer dimension
+        trial: Optuna trial for pruning (optional)
+        prune_eval_freq: How often to evaluate for pruning (timesteps)
+        prune_n_eval_games: Number of games per pruning evaluation
     """
     # Initialize WandB (if enabled)
     if wandb_project is not None:
@@ -273,6 +351,9 @@ def train(
                 "invalid_move_penalty": invalid_move_penalty,
                 "algorithm": "MaskablePPO",
                 "env": "Yahtzee",
+                "features_dim": features_dim,
+                "net_arch_layers": net_arch_layers,
+                "net_arch_dim": net_arch_dim,
             },
             sync_tensorboard=True,
         )
@@ -304,12 +385,13 @@ def train(
     else:
         print("Creating new MaskablePPO model...")
 
+        net_arch = [net_arch_dim] * net_arch_layers
         policy_kwargs = dict(
             features_extractor_class=YahtzeeFeatureExtractor,
-            features_extractor_kwargs=dict(features_dim=128),
+            features_extractor_kwargs=dict(features_dim=features_dim),
             net_arch=dict(
-                pi=[256, 256],
-                vf=[256, 256],
+                pi=net_arch,
+                vf=net_arch,
             ),
             activation_fn=th.nn.ReLU,
         )
@@ -341,6 +423,16 @@ def train(
     yahtzee_callback = YahtzeeMetricsCallback(verbose=1)
     profiling_callback = ProfilingCallback(log_freq=1, verbose=1)
     callbacks.extend([yahtzee_callback, profiling_callback])
+
+    # Add Optuna pruning callback if trial is provided
+    if trial is not None:
+        pruning_callback = OptunaPruningCallback(
+            trial=trial,
+            eval_freq=prune_eval_freq,
+            n_eval_games=prune_n_eval_games,
+            verbose=1,
+        )
+        callbacks.append(pruning_callback)
 
     # Train the model
     print(f"Starting training for {total_timesteps} timesteps...")

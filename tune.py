@@ -6,7 +6,7 @@ import argparse
 import json
 import traceback
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any, Dict
 
 import optuna
 from optuna.pruners import MedianPruner
@@ -48,6 +48,11 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
     gae_lambda = trial.suggest_float("gae_lambda", 0.2, 0.99)
     invalid_move_penalty = trial.suggest_float("invalid_move_penalty", -1000.0, 0)
 
+    # Network architecture hyperparameters
+    features_dim = trial.suggest_categorical("features_dim", [64, 128, 256])
+    net_arch_layers = trial.suggest_categorical("net_arch_layers", [2, 3])
+    net_arch_dim = trial.suggest_categorical("net_arch_dim", [128, 256, 512])
+
     # 2. Create unique save path for this trial
     trial_save_path = f"{config['base_save_path']}/trial_{trial.number}"
     Path(trial_save_path).mkdir(parents=True, exist_ok=True)
@@ -58,7 +63,7 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
         f"lr={learning_rate:.6f} | "
         f"bs={batch_size} | "
         f"steps={n_steps} | "
-        f"gamma={gamma:.3f}"
+        f"arch={features_dim}-{net_arch_layers}x{net_arch_dim}"
     )
 
     # 3. Train model with suggested hyperparameters
@@ -76,7 +81,14 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
             wandb_project=config.get("wandb_project"),
             save_path=trial_save_path,
             seed=config["seed"] + trial.number,
+            features_dim=features_dim,
+            net_arch_layers=net_arch_layers,
+            net_arch_dim=net_arch_dim,
+            trial=trial,  # Enable pruning
         )
+    except optuna.TrialPruned:
+        console.print(f"[yellow]Trial {trial.number} pruned[/yellow]")
+        raise  # Re-raise for Optuna to handle
     except Exception as e:
         console.print(
             f"[bold red]Trial {trial.number} failed during training:[/bold red]"
@@ -244,7 +256,7 @@ def run_tuning(config: Dict[str, Any]):
     # Create pruner
     pruner = MedianPruner(
         n_startup_trials=5,  # No pruning for first 5 trials
-        n_warmup_steps=3,  # Start pruning after 3 checkpoints
+        n_warmup_steps=1,  # Start pruning after 1 checkpoints
     )
 
     # Create or load study
