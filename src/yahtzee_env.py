@@ -226,6 +226,26 @@ class YahtzeeEnv(gym.Env):
 
         return observation, reward, terminated, truncated, info
 
+    def action_masks(self) -> np.ndarray:
+        """
+        Return valid action mask for the current game state.
+
+        Returns:
+            np.ndarray of shape (45,) with True for valid actions, False for invalid
+        """
+        masks = np.ones(45, dtype=np.bool_)
+
+        # Re-roll actions (0-31) are invalid if already on Roll 3
+        if self.roll_counter >= 2:
+            masks[0:32] = False
+
+        # Scoring actions (32-44) are invalid if category already filled
+        for action in range(32, 45):
+            if self.scorecard[action] != -1:
+                masks[action] = False
+
+        return masks
+
     def render(self):
         """Render the current state (optional)."""
         if self.render_mode == "human":

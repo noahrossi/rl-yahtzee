@@ -5,7 +5,7 @@ Runs games with human-readable output using rich formatting.
 
 import argparse
 from pathlib import Path
-from stable_baselines3 import PPO
+from sb3_contrib import MaskablePPO
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -115,8 +115,8 @@ def play_game(model, env, game_num=1, verbose=True):
             console.print(f"\n[bold]Turn {info['turns_completed'] + 1}/13, Roll {roll_num}/3[/bold]")
             console.print(f"Dice: {format_dice(dice)}")
 
-        # Get action from model
-        action, _states = model.predict(obs, deterministic=True)
+        # Get action from model (with action masking)
+        action, _states = model.predict(obs, deterministic=True, action_masks=env.action_masks())
 
         # Store dice before action (for display)
         dice_before = dice.copy()
@@ -167,7 +167,7 @@ def evaluate(model_path, n_games=10, verbose=True):
     """
     # Load model
     console.print(f"[bold]Loading model from {model_path}...[/bold]")
-    model = PPO.load(model_path)
+    model = MaskablePPO.load(model_path)
 
     # Create environment
     env = YahtzeeEnv()

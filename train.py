@@ -211,10 +211,11 @@ class ProfilingCallback(BaseCallback):
 
 
 def make_env(seed=None, invalid_move_penalty=-500.0):
-    """Create and wrap the environment."""
+    """Create and wrap the environment with action masking."""
 
     def _init():
         env = YahtzeeEnv(invalid_move_penalty=invalid_move_penalty)
+        env = ActionMasker(env, lambda e: e.action_masks())
         env = Monitor(env)
         if seed is not None:
             env.reset(seed=seed)
@@ -270,7 +271,7 @@ def train(
                 "n_steps": n_steps,
                 "n_envs": n_envs,
                 "invalid_move_penalty": invalid_move_penalty,
-                "algorithm": "PPO",
+                "algorithm": "MaskablePPO",
                 "env": "Yahtzee",
             },
             sync_tensorboard=True,
@@ -286,10 +287,10 @@ def train(
         ]
     )
 
-    # Create or load PPO model
+    # Create or load MaskablePPO model
     if load_model_path:
         print(f"Loading existing model from {load_model_path}...")
-        model = PPO.load(load_model_path, env=env)
+        model = MaskablePPO.load(load_model_path, env=env)
         # Update hyperparameters if specified
         model.learning_rate = learning_rate
         model.batch_size = batch_size
@@ -301,7 +302,7 @@ def train(
             "Model loaded successfully. Continuing training with updated hyperparameters."
         )
     else:
-        print("Creating new PPO model...")
+        print("Creating new MaskablePPO model...")
 
         policy_kwargs = dict(
             features_extractor_class=YahtzeeFeatureExtractor,
@@ -313,7 +314,7 @@ def train(
             activation_fn=th.nn.ReLU,
         )
 
-        model = PPO(
+        model = MaskablePPO(
             "MlpPolicy",
             env,
             learning_rate=learning_rate,
