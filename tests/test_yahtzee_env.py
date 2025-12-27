@@ -108,7 +108,7 @@ class TestRerollActions:
         obs, reward, terminated, truncated, info = env.step(0)
 
         assert terminated
-        assert reward == -500.0
+        assert reward == 0.0  # No penalty with action masking
         assert "invalid_action" in info
         assert info["invalid_action"] == "reroll_after_roll_3"
 
@@ -163,7 +163,7 @@ class TestScoringActions:
         obs, reward, terminated, truncated, info = env.step(32)
 
         assert terminated
-        assert reward == -500.0
+        assert reward == 0.0  # No penalty with action masking
         assert "invalid_action" in info
         assert info["invalid_action"] == "category_already_filled"
 
@@ -357,7 +357,7 @@ class TestEdgeCases:
         obs, reward, terminated, truncated, info = env.step(100)
 
         assert terminated
-        assert reward == -500.0
+        assert reward == 0.0  # No penalty with action masking
 
     def test_info_dict_completeness(self):
         env = YahtzeeEnv()

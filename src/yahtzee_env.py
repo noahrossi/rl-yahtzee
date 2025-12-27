@@ -35,7 +35,7 @@ class YahtzeeEnv(gym.Env):
 
     metadata = {"render_modes": ["human"]}
 
-    def __init__(self, render_mode: Optional[str] = None, invalid_move_penalty: float = -500.0):
+    def __init__(self, render_mode: Optional[str] = None, invalid_move_penalty: float = 0.0):
         super().__init__()
 
         # Action space: 0-31 (keep/re-roll), 32-44 (score)

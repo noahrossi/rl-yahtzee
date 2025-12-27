@@ -262,7 +262,7 @@ class OptunaPruningCallback(BaseCallback):
         return float(np.mean(scores))
 
 
-def make_env(seed=None, invalid_move_penalty=-500.0):
+def make_env(seed=None, invalid_move_penalty=0.0):
     """Create and wrap the environment with action masking."""
 
     def _init():
@@ -285,7 +285,7 @@ def train(
     gae_lambda=0.95,
     n_steps=2048,
     n_envs=4,
-    invalid_move_penalty=-500.0,
+    invalid_move_penalty=0.0,
     wandb_project="yahtzee-rl",
     save_path="models/ppo_yahtzee",
     seed=42,
