@@ -13,14 +13,14 @@ class TestYahtzeeEnvBasics:
     def test_env_creation(self):
         env = YahtzeeEnv()
         assert env.action_space.n == 45
-        assert env.observation_space.shape == (23,)
+        assert env.observation_space.shape == (24,)
 
     def test_reset(self):
         env = YahtzeeEnv()
         obs, info = env.reset(seed=42)
 
         # Check observation shape
-        assert obs.shape == (23,)
+        assert obs.shape == (24,)
 
         # Check dice counts (first 6 dims should sum to 1.0 after normalization)
         dice_section = obs[:6]
@@ -321,6 +321,29 @@ class TestObservationSpace:
         # Upper sum = 3+6+9+12+15+24 = 69, bonus progress = (63-69)/63 ≈ -0.095
         obs = env._get_observation()
         assert np.isclose(obs[22], (63 - 69) / 63)
+
+    def test_turn_progress_encoding(self):
+        env = YahtzeeEnv()
+        env.reset(seed=42)
+
+        # At start, no turns completed
+        obs = env._get_observation()
+        assert obs[23] == 0.0
+
+        # After 1 turn
+        env.turns_completed = 1
+        obs = env._get_observation()
+        assert np.isclose(obs[23], 1.0 / 13.0)
+
+        # After 6 turns (mid-game)
+        env.turns_completed = 6
+        obs = env._get_observation()
+        assert np.isclose(obs[23], 6.0 / 13.0)
+
+        # After 13 turns (game complete)
+        env.turns_completed = 13
+        obs = env._get_observation()
+        assert np.isclose(obs[23], 1.0)
 
 
 class TestEdgeCases:

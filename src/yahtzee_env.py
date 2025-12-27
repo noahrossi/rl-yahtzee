@@ -25,11 +25,12 @@ class YahtzeeEnv(gym.Env):
         - 0-31: Keep/re-roll actions (power set of 5 dice)
         - 32-44: Score in category (13 categories)
 
-    Observation Space: Box(23,) - all dimensions normalized to [-1, 1] or [0, 1]
+    Observation Space: Box(24,) - all dimensions normalized to [-1, 1] or [0, 1]
         - 0-5: Dice counts normalized by /5 (range [0, 1])
         - 6-18: Scorecard normalized by /50 (-1 for empty, [0, 1] for filled)
         - 19-21: Roll counter (3-dimensional one-hot, range [0, 1])
         - 22: Bonus progress = (63 - upper_sum) / 63 (range [-0.33, 1])
+        - 23: Turn progress = turns_completed / 13 (range [0, 1])
     """
 
     metadata = {"render_modes": ["human"]}
@@ -40,9 +41,9 @@ class YahtzeeEnv(gym.Env):
         # Action space: 0-31 (keep/re-roll), 32-44 (score)
         self.action_space = spaces.Discrete(45)
 
-        # Observation space: 23 dimensions, normalized to [-1, 1] or [0, 1]
+        # Observation space: 24 dimensions, normalized to [-1, 1] or [0, 1]
         self.observation_space = spaces.Box(
-            low=-1.0, high=1.0, shape=(23,), dtype=np.float32
+            low=-1.0, high=1.0, shape=(24,), dtype=np.float32
         )
 
         self.render_mode = render_mode
@@ -97,15 +98,16 @@ class YahtzeeEnv(gym.Env):
 
     def _get_observation(self) -> np.ndarray:
         """
-        Construct the 23-dimensional normalized observation.
+        Construct the 24-dimensional normalized observation.
 
         Layout:
             - 0-5: Dice counts normalized by /5 (range [0, 1])
             - 6-18: Scorecard normalized by /50 (-1 for empty, [0, 1] for filled)
             - 19-21: Roll counter (3D one-hot, range [0, 1])
             - 22: Bonus progress = (63 - upper_sum) / 63 (range [-0.33, 1])
+            - 23: Turn progress = turns_completed / 13 (range [0, 1])
         """
-        obs = np.zeros(23, dtype=np.float32)
+        obs = np.zeros(24, dtype=np.float32)
 
         # Dice: count-based encoding, normalized to [0, 1]
         # Each index represents count of that face value (1-6), divided by 5
@@ -128,6 +130,10 @@ class YahtzeeEnv(gym.Env):
         # 1.0 = no progress, 0.0 = just reached bonus, negative = exceeded threshold
         upper_sum = calculate_upper_section_total(self.scorecard)
         obs[22] = (63.0 - upper_sum) / 63.0
+
+        # Turn progress: turns_completed / 13
+        # 0.0 = start of game, 1.0 = last turn (13/13)
+        obs[23] = self.turns_completed / 13.0
 
         return obs
 
