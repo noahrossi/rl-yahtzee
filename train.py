@@ -46,12 +46,16 @@ class YahtzeeMetricsCallback(BaseCallback):
     def __init__(self, verbose=0):
         super().__init__(verbose)
         self.episode_final_scores = []
-        self.episode_invalid_moves = []
-        self.episode_turns_completed = []
+        self.episode_scoring_rolls = []
         self.episode_upper_bonus_count = 0
         self.episode_count = 0
 
     def _on_step(self) -> bool:
+        # Track scoring roll for each scoring action
+        for i, info in enumerate(self.locals.get("infos", [])):
+            if "scoring_roll" in info:
+                self.episode_scoring_rolls.append(info["scoring_roll"])
+
         # Check if episode ended
         for i, done in enumerate(self.locals.get("dones", [])):
             if done:
@@ -60,17 +64,6 @@ class YahtzeeMetricsCallback(BaseCallback):
                 # Track final score (excluding penalty)
                 final_score = info.get("total_score", 0)
                 self.episode_final_scores.append(final_score)
-
-                # Track turns completed
-                turns = info.get("turns_completed", 0)
-                self.episode_turns_completed.append(turns)
-
-                # Track invalid moves
-                # If the game ended early, it was an invalid move
-                if turns < 13:
-                    self.episode_invalid_moves.append(turns)
-                else:
-                    self.episode_invalid_moves.append(0)  # No invalid moves
 
                 # Track upper section bonus
                 if info.get("upper_bonus_earned", False):
@@ -81,29 +74,24 @@ class YahtzeeMetricsCallback(BaseCallback):
                 # Log to WandB every 100 episodes (if WandB is enabled)
                 if self.episode_count % 100 == 0 and len(self.episode_final_scores) > 0:
                     if wandb.run is not None:
-                        wandb.log(
-                            {
-                                "game/final_score_mean": np.mean(
-                                    self.episode_final_scores[-100:]
-                                ),
-                                "game/final_score_std": np.std(
-                                    self.episode_final_scores[-100:]
-                                ),
-                                "game/final_score_max": np.max(
-                                    self.episode_final_scores[-100:]
-                                ),
-                                "game/turns_completed_mean": np.mean(
-                                    self.episode_turns_completed[-100:]
-                                ),
-                                "game/upper_section_bonus_rate": self.episode_upper_bonus_count
-                                / self.episode_count,
-                                "game/invalid_move_rate": sum(
-                                    1 for x in self.episode_invalid_moves[-100:] if x > 0
-                                )
-                                / min(100, len(self.episode_invalid_moves)),
-                            },
-                            step=self.num_timesteps,
-                        )
+                        metrics = {
+                            "game/final_score_mean": np.mean(
+                                self.episode_final_scores[-100:]
+                            ),
+                            "game/final_score_std": np.std(
+                                self.episode_final_scores[-100:]
+                            ),
+                            "game/final_score_max": np.max(
+                                self.episode_final_scores[-100:]
+                            ),
+                            "game/upper_section_bonus_rate": self.episode_upper_bonus_count
+                            / self.episode_count,
+                        }
+                        if len(self.episode_scoring_rolls) > 0:
+                            metrics["game/avg_roll_when_scoring"] = np.mean(
+                                self.episode_scoring_rolls[-1300:]  # ~100 episodes * 13 scores
+                            )
+                        wandb.log(metrics, step=self.num_timesteps)
 
         return True
 
