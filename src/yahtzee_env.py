@@ -25,10 +25,10 @@ class YahtzeeEnv(gym.Env):
         - 0-31: Keep/re-roll actions (power set of 5 dice)
         - 32-44: Score in category (13 categories)
 
-    Observation Space: Box(22,)
-        - 0-5: Dice counts (count of 1s, 2s, 3s, 4s, 5s, 6s)
-        - 6-18: Scorecard (13 values, -1 for empty, 0+ for filled)
-        - 19-21: Roll counter (3-dimensional one-hot for Roll 1/2/3)
+    Observation Space: Box(22,) - all dimensions normalized to [-1, 1] or [0, 1]
+        - 0-5: Dice counts normalized by /5 (range [0, 1])
+        - 6-18: Scorecard normalized by /50 (-1 for empty, [0, 1] for filled)
+        - 19-21: Roll counter (3-dimensional one-hot, range [0, 1])
     """
 
     metadata = {"render_modes": ["human"]}
@@ -39,10 +39,9 @@ class YahtzeeEnv(gym.Env):
         # Action space: 0-31 (keep/re-roll), 32-44 (score)
         self.action_space = spaces.Discrete(45)
 
-        # Observation space: 22 dimensions
-        # We'll use a Box with float32 values
+        # Observation space: 22 dimensions, normalized to [-1, 1] or [0, 1]
         self.observation_space = spaces.Box(
-            low=-1.0, high=50.0, shape=(22,), dtype=np.float32
+            low=-1.0, high=1.0, shape=(22,), dtype=np.float32
         )
 
         self.render_mode = render_mode
@@ -97,23 +96,28 @@ class YahtzeeEnv(gym.Env):
 
     def _get_observation(self) -> np.ndarray:
         """
-        Construct the 22-dimensional observation.
+        Construct the 22-dimensional normalized observation.
 
         Layout:
-            - 0-5: Dice counts (count of 1s, 2s, 3s, 4s, 5s, 6s)
-            - 6-18: Scorecard (13 values)
-            - 19-21: Roll counter (3D one-hot)
+            - 0-5: Dice counts normalized by /5 (range [0, 1])
+            - 6-18: Scorecard normalized by /50 (-1 for empty, [0, 1] for filled)
+            - 19-21: Roll counter (3D one-hot, range [0, 1])
         """
         obs = np.zeros(22, dtype=np.float32)
 
-        # Dice: count-based encoding (6 dimensions)
-        # Each index represents count of that face value (1-6)
+        # Dice: count-based encoding, normalized to [0, 1]
+        # Each index represents count of that face value (1-6), divided by 5
         for die_value in self.dice:
-            obs[die_value - 1] += 1.0
+            obs[die_value - 1] += 0.2  # 1/5 = 0.2
 
-        # Scorecard: 13 values (indices 6-18)
+        # Scorecard: 13 values (indices 6-18), normalized to [-1, 1]
+        # -1 for empty, score/50 for filled categories
         for i, category_action in enumerate(range(32, 45)):
-            obs[6 + i] = float(self.scorecard[category_action])
+            score = self.scorecard[category_action]
+            if score == -1:
+                obs[6 + i] = -1.0  # Empty category
+            else:
+                obs[6 + i] = score / 50.0  # Normalize by max score (Yahtzee = 50)
 
         # Roll counter: one-hot (indices 19-21)
         obs[19 + self.roll_counter] = 1.0

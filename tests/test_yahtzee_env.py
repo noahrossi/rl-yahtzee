@@ -22,9 +22,9 @@ class TestYahtzeeEnvBasics:
         # Check observation shape
         assert obs.shape == (22,)
 
-        # Check dice counts (first 6 dims should sum to 5)
+        # Check dice counts (first 6 dims should sum to 1.0 after normalization)
         dice_section = obs[:6]
-        assert np.sum(dice_section) == 5.0  # 5 dice total
+        assert np.isclose(np.sum(dice_section), 1.0)  # 5 dice * 0.2 = 1.0
 
         # Check scorecard is empty (all -1)
         scorecard_section = obs[6:19]
@@ -224,14 +224,15 @@ class TestObservationSpace:
 
         obs = env._get_observation()
 
-        # Check count-based encoding: one of each face value 1-5
-        assert obs[0] == 1.0  # count of 1s
-        assert obs[1] == 1.0  # count of 2s
-        assert obs[2] == 1.0  # count of 3s
-        assert obs[3] == 1.0  # count of 4s
-        assert obs[4] == 1.0  # count of 5s
+        # Check normalized count-based encoding: one of each face value 1-5
+        # Each count is normalized by /5, so 1 die = 0.2
+        assert obs[0] == 0.2  # count of 1s (1/5)
+        assert obs[1] == 0.2  # count of 2s (1/5)
+        assert obs[2] == 0.2  # count of 3s (1/5)
+        assert obs[3] == 0.2  # count of 4s (1/5)
+        assert obs[4] == 0.2  # count of 5s (1/5)
         assert obs[5] == 0.0  # count of 6s
-        assert np.sum(obs[0:6]) == 5.0  # total 5 dice
+        assert np.isclose(np.sum(obs[0:6]), 1.0)  # total 5 dice * 0.2 = 1.0
 
     def test_dice_encoding_duplicates(self):
         env = YahtzeeEnv()
@@ -242,13 +243,14 @@ class TestObservationSpace:
 
         obs = env._get_observation()
 
-        assert obs[0] == 3.0  # count of 1s
+        # Normalized: each die adds 0.2 to its face value position
+        assert obs[0] == 0.6  # count of 1s (3/5)
         assert obs[1] == 0.0  # count of 2s
         assert obs[2] == 0.0  # count of 3s
         assert obs[3] == 0.0  # count of 4s
         assert obs[4] == 0.0  # count of 5s
-        assert obs[5] == 2.0  # count of 6s
-        assert np.sum(obs[0:6]) == 5.0
+        assert obs[5] == 0.4  # count of 6s (2/5)
+        assert np.isclose(np.sum(obs[0:6]), 1.0)
 
     def test_scorecard_encoding(self):
         env = YahtzeeEnv()
@@ -261,10 +263,10 @@ class TestObservationSpace:
 
         obs = env._get_observation()
 
-        # Scorecard is at indices 6-18
-        assert obs[6] == 5.0
-        assert obs[7] == 10.0
-        assert obs[8] == -1.0
+        # Scorecard is at indices 6-18, normalized by /50
+        assert obs[6] == 0.1   # 5/50 = 0.1
+        assert obs[7] == 0.2   # 10/50 = 0.2
+        assert obs[8] == -1.0  # Empty category
 
     def test_roll_counter_encoding(self):
         env = YahtzeeEnv()
