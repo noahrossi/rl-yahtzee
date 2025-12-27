@@ -25,10 +25,10 @@ class YahtzeeEnv(gym.Env):
         - 0-31: Keep/re-roll actions (power set of 5 dice)
         - 32-44: Score in category (13 categories)
 
-    Observation Space: Box(46,)
-        - 0-29: Current dice (5 dice x 6-dimensional one-hot)
-        - 30-42: Scorecard (13 values, -1 for empty, 0+ for filled)
-        - 43-45: Roll counter (3-dimensional one-hot for Roll 1/2/3)
+    Observation Space: Box(22,)
+        - 0-5: Dice counts (count of 1s, 2s, 3s, 4s, 5s, 6s)
+        - 6-18: Scorecard (13 values, -1 for empty, 0+ for filled)
+        - 19-21: Roll counter (3-dimensional one-hot for Roll 1/2/3)
     """
 
     metadata = {"render_modes": ["human"]}
@@ -39,10 +39,10 @@ class YahtzeeEnv(gym.Env):
         # Action space: 0-31 (keep/re-roll), 32-44 (score)
         self.action_space = spaces.Discrete(45)
 
-        # Observation space: 46 dimensions
+        # Observation space: 22 dimensions
         # We'll use a Box with float32 values
         self.observation_space = spaces.Box(
-            low=-1.0, high=6.0, shape=(46,), dtype=np.float32
+            low=-1.0, high=50.0, shape=(22,), dtype=np.float32
         )
 
         self.render_mode = render_mode
@@ -97,28 +97,26 @@ class YahtzeeEnv(gym.Env):
 
     def _get_observation(self) -> np.ndarray:
         """
-        Construct the 46-dimensional observation.
+        Construct the 22-dimensional observation.
 
         Layout:
-            - 0-29: Current dice (5 dice x 6D one-hot)
-            - 30-42: Scorecard (13 values)
-            - 43-45: Roll counter (3D one-hot)
+            - 0-5: Dice counts (count of 1s, 2s, 3s, 4s, 5s, 6s)
+            - 6-18: Scorecard (13 values)
+            - 19-21: Roll counter (3D one-hot)
         """
-        obs = np.zeros(46, dtype=np.float32)
+        obs = np.zeros(22, dtype=np.float32)
 
-        # Dice: one-hot encoding (5 dice x 6 dimensions = 30)
-        # Sort dice so equivalent hands have identical representations
-        for i, die_value in enumerate(sorted(self.dice)):
-            # die_value is 1-6, so index is die_value-1 (0-5)
-            one_hot_idx = i * 6 + (die_value - 1)
-            obs[one_hot_idx] = 1.0
+        # Dice: count-based encoding (6 dimensions)
+        # Each index represents count of that face value (1-6)
+        for die_value in self.dice:
+            obs[die_value - 1] += 1.0
 
-        # Scorecard: 13 values (indices 30-42)
+        # Scorecard: 13 values (indices 6-18)
         for i, category_action in enumerate(range(32, 45)):
-            obs[30 + i] = float(self.scorecard[category_action])
+            obs[6 + i] = float(self.scorecard[category_action])
 
-        # Roll counter: one-hot (indices 43-45)
-        obs[43 + self.roll_counter] = 1.0
+        # Roll counter: one-hot (indices 19-21)
+        obs[19 + self.roll_counter] = 1.0
 
         return obs
 
@@ -196,6 +194,9 @@ class YahtzeeEnv(gym.Env):
                 return self._get_observation(), reward, terminated, truncated, info
 
             # Valid scoring action
+            # Capture roll number before reset (1-indexed for humans)
+            scoring_roll = self.roll_counter + 1
+
             score = calculate_score(self.dice.tolist(), action)
             self.scorecard[action] = score
             reward = float(score)
@@ -220,6 +221,12 @@ class YahtzeeEnv(gym.Env):
                 # Start next turn: roll new dice, reset counter
                 self.dice = self.np_random.integers(1, 7, size=5, dtype=np.int32)
                 self.roll_counter = 0
+
+            info = self._get_info()
+            info["scoring_roll"] = scoring_roll
+            observation = self._get_observation()
+
+            return observation, reward, terminated, truncated, info
 
         info = self._get_info()
         observation = self._get_observation()

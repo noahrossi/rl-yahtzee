@@ -13,25 +13,25 @@ class TestYahtzeeEnvBasics:
     def test_env_creation(self):
         env = YahtzeeEnv()
         assert env.action_space.n == 45
-        assert env.observation_space.shape == (46,)
+        assert env.observation_space.shape == (22,)
 
     def test_reset(self):
         env = YahtzeeEnv()
         obs, info = env.reset(seed=42)
 
         # Check observation shape
-        assert obs.shape == (46,)
+        assert obs.shape == (22,)
 
-        # Check dice are initialized (one-hot encoding in first 30 dims)
-        dice_section = obs[:30]
-        assert np.sum(dice_section) == 5.0  # 5 dice, each with one 1.0
+        # Check dice counts (first 6 dims should sum to 5)
+        dice_section = obs[:6]
+        assert np.sum(dice_section) == 5.0  # 5 dice total
 
         # Check scorecard is empty (all -1)
-        scorecard_section = obs[30:43]
+        scorecard_section = obs[6:19]
         assert np.all(scorecard_section == -1.0)
 
         # Check roll counter (should be on Roll 1)
-        roll_section = obs[43:46]
+        roll_section = obs[19:22]
         assert roll_section[0] == 1.0
         assert roll_section[1] == 0.0
         assert roll_section[2] == 0.0
@@ -224,18 +224,31 @@ class TestObservationSpace:
 
         obs = env._get_observation()
 
-        # Check each die's one-hot encoding
-        # Die 1 (value=1): indices 0-5, should be 1.0 at index 0
-        assert obs[0] == 1.0
-        assert np.sum(obs[0:6]) == 1.0
+        # Check count-based encoding: one of each face value 1-5
+        assert obs[0] == 1.0  # count of 1s
+        assert obs[1] == 1.0  # count of 2s
+        assert obs[2] == 1.0  # count of 3s
+        assert obs[3] == 1.0  # count of 4s
+        assert obs[4] == 1.0  # count of 5s
+        assert obs[5] == 0.0  # count of 6s
+        assert np.sum(obs[0:6]) == 5.0  # total 5 dice
 
-        # Die 2 (value=2): indices 6-11, should be 1.0 at index 7 (6+1)
-        assert obs[7] == 1.0
-        assert np.sum(obs[6:12]) == 1.0
+    def test_dice_encoding_duplicates(self):
+        env = YahtzeeEnv()
+        env.reset(seed=42)
 
-        # Die 3 (value=3): indices 12-17, should be 1.0 at index 14 (12+2)
-        assert obs[14] == 1.0
-        assert np.sum(obs[12:18]) == 1.0
+        # Set dice with duplicates (three 1s, two 6s)
+        env.dice = np.array([1, 1, 1, 6, 6])
+
+        obs = env._get_observation()
+
+        assert obs[0] == 3.0  # count of 1s
+        assert obs[1] == 0.0  # count of 2s
+        assert obs[2] == 0.0  # count of 3s
+        assert obs[3] == 0.0  # count of 4s
+        assert obs[4] == 0.0  # count of 5s
+        assert obs[5] == 2.0  # count of 6s
+        assert np.sum(obs[0:6]) == 5.0
 
     def test_scorecard_encoding(self):
         env = YahtzeeEnv()
@@ -248,10 +261,10 @@ class TestObservationSpace:
 
         obs = env._get_observation()
 
-        # Scorecard is at indices 30-42
-        assert obs[30] == 5.0
-        assert obs[31] == 10.0
-        assert obs[32] == -1.0
+        # Scorecard is at indices 6-18
+        assert obs[6] == 5.0
+        assert obs[7] == 10.0
+        assert obs[8] == -1.0
 
     def test_roll_counter_encoding(self):
         env = YahtzeeEnv()
@@ -259,23 +272,23 @@ class TestObservationSpace:
 
         # Roll 1
         obs = env._get_observation()
-        assert obs[43] == 1.0
-        assert obs[44] == 0.0
-        assert obs[45] == 0.0
+        assert obs[19] == 1.0
+        assert obs[20] == 0.0
+        assert obs[21] == 0.0
 
         # Roll 2
         env.roll_counter = 1
         obs = env._get_observation()
-        assert obs[43] == 0.0
-        assert obs[44] == 1.0
-        assert obs[45] == 0.0
+        assert obs[19] == 0.0
+        assert obs[20] == 1.0
+        assert obs[21] == 0.0
 
         # Roll 3
         env.roll_counter = 2
         obs = env._get_observation()
-        assert obs[43] == 0.0
-        assert obs[44] == 0.0
-        assert obs[45] == 1.0
+        assert obs[19] == 0.0
+        assert obs[20] == 0.0
+        assert obs[21] == 1.0
 
 
 class TestEdgeCases:
