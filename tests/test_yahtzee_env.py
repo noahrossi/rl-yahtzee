@@ -13,14 +13,14 @@ class TestYahtzeeEnvBasics:
     def test_env_creation(self):
         env = YahtzeeEnv()
         assert env.action_space.n == 45
-        assert env.observation_space.shape == (22,)
+        assert env.observation_space.shape == (23,)
 
     def test_reset(self):
         env = YahtzeeEnv()
         obs, info = env.reset(seed=42)
 
         # Check observation shape
-        assert obs.shape == (22,)
+        assert obs.shape == (23,)
 
         # Check dice counts (first 6 dims should sum to 1.0 after normalization)
         dice_section = obs[:6]
@@ -291,6 +291,36 @@ class TestObservationSpace:
         assert obs[19] == 0.0
         assert obs[20] == 0.0
         assert obs[21] == 1.0
+
+    def test_bonus_progress_encoding(self):
+        env = YahtzeeEnv()
+        env.reset(seed=42)
+
+        # Initially no upper section scores, bonus progress = (63-0)/63 = 1.0
+        obs = env._get_observation()
+        assert obs[22] == 1.0
+
+        # Add some upper section scores
+        env.scorecard[32] = 3   # Aces: 3
+        env.scorecard[33] = 6   # Twos: 6
+        # Upper sum = 9, bonus progress = (63-9)/63 ≈ 0.857
+        obs = env._get_observation()
+        assert np.isclose(obs[22], (63 - 9) / 63)
+
+        # Fill upper section to exactly 63
+        env.scorecard[34] = 9   # Threes: 9
+        env.scorecard[35] = 12  # Fours: 12
+        env.scorecard[36] = 15  # Fives: 15
+        env.scorecard[37] = 18  # Sixes: 18
+        # Upper sum = 3+6+9+12+15+18 = 63, bonus progress = 0.0
+        obs = env._get_observation()
+        assert np.isclose(obs[22], 0.0)
+
+        # Exceed threshold (upper sum = 84)
+        env.scorecard[37] = 24  # Sixes: 24 (4 sixes)
+        # Upper sum = 3+6+9+12+15+24 = 69, bonus progress = (63-69)/63 ≈ -0.095
+        obs = env._get_observation()
+        assert np.isclose(obs[22], (63 - 69) / 63)
 
 
 class TestEdgeCases:
