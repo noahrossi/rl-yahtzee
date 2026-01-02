@@ -38,6 +38,8 @@ rl-yahtzee/
 │   └── test_yahtzee_env.py
 ├── train.py                  # Training script
 ├── eval.py                   # Evaluation script
+├── visualizer.py             # Streamlit web app for model inspection
+├── tune.py                   # Optuna hyperparameter tuning
 └── pyproject.toml
 ```
 
@@ -97,6 +99,42 @@ python eval.py models/ppo_yahtzee/final_model --n-games 100 --quiet
 # All available options
 python eval.py --help
 ```
+
+### Interactive Visualizer
+
+Launch the Streamlit web app to inspect model behavior in real-time:
+
+```bash
+streamlit run visualizer.py
+```
+
+The visualizer provides:
+
+**Manual Mode** - Construct custom game states:
+- Set dice values (5 dice, 1-6)
+- Configure scorecard (13 categories, empty or scored)
+- Select roll counter (Roll 1/2/3)
+- Set turns completed (0-13)
+- View the raw 24-dimensional observation vector
+
+**Simulation Mode** - Watch the model play:
+- Start new games and step through them
+- See model's action choices in real-time
+- View complete game history
+- Track total score and completion
+
+**Model Inspection**:
+- **Action Probabilities**: Interactive bar chart showing top 10 actions with percentages
+- **Value Estimates**: Expected state value from the value network
+- **Recommended Actions**: Highlighted best action based on policy
+- **Scorecard Visualization**: Beautiful table with upper/lower sections and bonus tracking
+- **Dice Display**: Visual representation using dice emoji (⚀⚁⚂⚃⚄⚅)
+
+The visualizer is perfect for:
+- Understanding what the model has learned
+- Debugging policy decisions
+- Exploring edge cases and specific scenarios
+- Analyzing value function predictions
 
 ## Environment Details
 
