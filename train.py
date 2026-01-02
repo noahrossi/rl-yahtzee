@@ -16,7 +16,7 @@ from sb3_contrib.common.wrappers import ActionMasker
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
-from stable_baselines3.common.vec_env import DummyVecEnv
+from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 from wandb.integration.sb3 import WandbCallback
 
 import wandb
@@ -355,6 +355,10 @@ def train(
             for i in range(n_envs)
         ]
     )
+
+    # Wrap with VecNormalize for reward normalization
+    # norm_obs=False because observations are already normalized in yahtzee_env.py
+    env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=10.0)
 
     # Create or load MaskablePPO model
     if load_model_path:
