@@ -4,12 +4,13 @@ A Reinforcement Learning agent trained to play Yahtzee using Proximal Policy Opt
 
 ## Overview
 
-This project implements a Gymnasium environment for Yahtzee and trains an RL agent to maximize the total score. The agent learns valid moves through a penalty-based reward system without explicit action masking.
+This project implements a Gymnasium environment for Yahtzee and trains an RL agent to maximize the total score. The agent uses MaskablePPO with action masking to learn valid moves efficiently.
 
 ### Key Features
 
 - **Gymnasium Environment**: Custom `YahtzeeEnv` with 45-action space (32 dice-keeping patterns + 13 scoring categories)
-- **PPO Training**: Uses Stable Baselines3 with WandB integration for experiment tracking
+- **MaskablePPO Training**: Uses SB3-Contrib with action masking and WandB integration for experiment tracking
+- **Interactive Visualizer**: Streamlit web app to inspect model behavior, action probabilities, and value estimates
 - **Comprehensive Testing**: Unit tests for game engine and environment
 - **Rich Visualization**: Beautiful terminal output for game evaluation using Rich library
 
