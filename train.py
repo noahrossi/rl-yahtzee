@@ -482,6 +482,24 @@ def main():
         default=None,
         help="Path to existing model to continue training",
     )
+    parser.add_argument(
+        "--features-dim",
+        type=int,
+        default=128,
+        help="Feature extractor output dimension",
+    )
+    parser.add_argument(
+        "--net-arch-layers",
+        type=int,
+        default=2,
+        help="Number of hidden layers in policy/value networks",
+    )
+    parser.add_argument(
+        "--net-arch-dim",
+        type=int,
+        default=256,
+        help="Hidden layer dimension",
+    )
 
     args = parser.parse_args()
 
@@ -499,6 +517,9 @@ def main():
         save_path=args.save_path,
         seed=args.seed,
         load_model_path=args.load_model,
+        features_dim=args.features_dim,
+        net_arch_layers=args.net_arch_layers,
+        net_arch_dim=args.net_arch_dim,
     )
 
 
