@@ -154,24 +154,35 @@ The visualizer is perfect for:
   - 43: Yahtzee
   - 44: Chance
 
-### Observation Space: `Box(46,)`
+### Observation Space: `Box(24,)`
 
-- **Indices 0-29**: Current dice (5 dice × 6D one-hot encoding)
-- **Indices 30-42**: Scorecard (13 values, -1 for empty, 0+ for filled)
-- **Indices 43-45**: Roll counter (3D one-hot for Roll 1/2/3)
+All values are normalized to [-1, 1] or [0, 1] ranges:
+
+- **Indices 0-5**: Dice counts (normalized by /5, range [0, 1])
+  - Count of each die face value (1-6), not individual dice
+- **Indices 6-18**: Scorecard (13 categories, range [-1, 1])
+  - -1 for empty categories, score/50 for filled categories
+- **Indices 19-21**: Roll counter (3D one-hot, range [0, 1])
+  - One-hot encoding for Roll 1/2/3
+- **Index 22**: Bonus progress (range [-0.33, 1])
+  - (63 - upper_sum) / 63
+  - 1.0 = no progress, 0.0 = just reached, negative = exceeded
+- **Index 23**: Turn progress (range [0, 1])
+  - turns_completed / 13
+  - 0.0 = start of game, 1.0 = last turn
 
 ### Rewards
 
 - **Scoring**: Points earned for the category scored
 - **Upper Section Bonus**: +35 when upper section sum ≥ 63
-- **Invalid Move Penalty**: -500 (terminates episode)
+- **Normalization**: Rewards are normalized during training with `VecNormalize`
 
-### Invalid Moves
+### Action Masking
 
-The following actions terminate the episode with a -500 penalty:
-- Selecting a scoring category that's already filled
-- Attempting to re-roll after Roll 3
-- Action number out of range
+The environment uses action masking to prevent invalid moves:
+- Re-roll actions (0-31) are masked when on Roll 3
+- Scoring actions (32-44) are masked when category is already filled
+- MaskablePPO uses these masks to only consider valid actions
 
 ## Metrics Tracked
 
@@ -193,10 +204,12 @@ The training script tracks the following metrics in WandB:
 
 ### Design Decisions
 
-1. **No Action Masking**: The agent learns valid moves through penalties rather than masked actions
-2. **Unsorted Dice**: Dice are presented in roll order to force the agent to learn spatial invariance
+1. **Action Masking**: Uses MaskablePPO to efficiently learn by only considering valid actions
+2. **Dice Counts**: Dice are represented as counts (not individual dice) for permutation invariance
 3. **Gamma = 1.0**: Yahtzee is a finite-horizon game, so we use no discounting
-4. **High Entropy Coefficient**: Set to 0.01 to encourage exploration of the large action space
+4. **Reward Normalization**: VecNormalize is used to stabilize training
+5. **High Entropy Coefficient**: Set to 0.01 to encourage exploration of the large action space
+6. **Custom Feature Extractor**: YahtzeeFeatureExtractor processes the 24-dim observation
 
 ### Limitations
 
