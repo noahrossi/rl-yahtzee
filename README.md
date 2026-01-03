@@ -8,7 +8,8 @@ This project implements a Gymnasium environment for Yahtzee and trains an RL age
 
 ### Key Features
 
-- **Gymnasium Environment**: Custom `YahtzeeEnv` with 45-action space (32 dice-keeping patterns + 13 scoring categories)
+- **Gymnasium Environment**: Custom `YahtzeeEnv` with MultiDiscrete action space (5 dice decisions + 14 category/continue options)
+- **Early Scoring**: Agent can choose to score at any roll, not just Roll 3
 - **MaskablePPO Training**: Uses SB3-Contrib with action masking and WandB integration for experiment tracking
 - **Interactive Visualizer**: Streamlit web app to inspect model behavior, action probabilities, and value estimates
 - **Comprehensive Testing**: Unit tests for game engine and environment
@@ -115,7 +116,7 @@ The visualizer provides:
 - Configure scorecard (13 categories, empty or scored)
 - Select roll counter (Roll 1/2/3)
 - Set turns completed (0-13)
-- View the raw 24-dimensional observation vector
+- View the raw 48-dimensional observation vector
 
 **Simulation Mode** - Watch the model play:
 - Start new games and step through them
@@ -138,36 +139,41 @@ The visualizer is perfect for:
 
 ## Environment Details
 
-### Action Space: `Discrete(45)`
+### Action Space: `MultiDiscrete([2, 2, 2, 2, 2, 14])`
 
-- **Actions 0-31**: Keep/re-roll patterns (power set of 5 dice)
-  - Each bit in the binary representation indicates keep (1) or re-roll (0)
-  - Example: Action 0 (0b00000) = re-roll all, Action 31 (0b11111) = keep all
+The action space has 6 dimensions:
 
-- **Actions 32-44**: Score in category
-  - 32-37: Upper Section (Aces, Twos, Threes, Fours, Fives, Sixes)
-  - 38: Three of a Kind
-  - 39: Four of a Kind
-  - 40: Full House
-  - 41: Small Straight
-  - 42: Large Straight
-  - 43: Yahtzee
-  - 44: Chance
+- **Dimensions 0-4**: Binary keep/reroll decision for each die (sorted by value)
+  - 0 = reroll this die
+  - 1 = keep this die
+  - Example: `[1, 1, 0, 0, 0]` = keep the two smallest dice, reroll the rest
 
-### Observation Space: `Box(24,)`
+- **Dimension 5**: Category selection (14 options)
+  - 0-5: Upper Section (Aces, Twos, Threes, Fours, Fives, Sixes)
+  - 6: Three of a Kind
+  - 7: Four of a Kind
+  - 8: Full House
+  - 9: Small Straight
+  - 10: Large Straight
+  - 11: Yahtzee
+  - 12: Chance
+  - 13: Continue Rolling (only valid on Rolls 1-2)
+
+### Observation Space: `Box(48,)`
 
 All values are normalized to [-1, 1] or [0, 1] ranges:
 
-- **Indices 0-5**: Dice counts (normalized by /5, range [0, 1])
-  - Count of each die face value (1-6), not individual dice
-- **Indices 6-18**: Scorecard (13 categories, range [-1, 1])
+- **Indices 0-29**: Dice (5 x 6 one-hot vectors, sorted smallest to largest)
+  - Each die gets a 6-dimensional one-hot encoding for values 1-6
+  - Dice are sorted before encoding for permutation invariance
+- **Indices 30-42**: Scorecard (13 categories, range [-1, 1])
   - -1 for empty categories, score/50 for filled categories
-- **Indices 19-21**: Roll counter (3D one-hot, range [0, 1])
+- **Indices 43-45**: Roll counter (3D one-hot, range [0, 1])
   - One-hot encoding for Roll 1/2/3
-- **Index 22**: Bonus progress (range [-0.33, 1])
+- **Index 46**: Bonus progress (range [-0.33, 1])
   - (63 - upper_sum) / 63
   - 1.0 = no progress, 0.0 = just reached, negative = exceeded
-- **Index 23**: Turn progress (range [0, 1])
+- **Index 47**: Turn progress (range [0, 1])
   - turns_completed / 13
   - 0.0 = start of game, 1.0 = last turn
 
@@ -180,9 +186,18 @@ All values are normalized to [-1, 1] or [0, 1] ranges:
 ### Action Masking
 
 The environment uses action masking to prevent invalid moves:
-- Re-roll actions (0-31) are masked when on Roll 3
-- Scoring actions (32-44) are masked when category is already filled
-- MaskablePPO uses these masks to only consider valid actions
+
+**Rolls 1-2:**
+- Dice decisions (dimensions 0-4): All enabled
+- Scoring categories (0-12): Unfilled categories enabled
+- Continue action (13): Enabled
+
+**Roll 3:**
+- Dice decisions (dimensions 0-4): All masked (ignored)
+- Scoring categories (0-12): Unfilled categories enabled
+- Continue action (13): Masked (must score)
+
+MaskablePPO uses these masks to only consider valid actions.
 
 ## Metrics Tracked
 
@@ -205,11 +220,11 @@ The training script tracks the following metrics in WandB:
 ### Design Decisions
 
 1. **Action Masking**: Uses MaskablePPO to efficiently learn by only considering valid actions
-2. **Dice Counts**: Dice are represented as counts (not individual dice) for permutation invariance
+2. **Sorted Dice**: Dice are sorted and one-hot encoded for permutation invariance
 3. **Gamma = 1.0**: Yahtzee is a finite-horizon game, so we use no discounting
 4. **Reward Normalization**: VecNormalize is used to stabilize training
 5. **High Entropy Coefficient**: Set to 0.01 to encourage exploration of the large action space
-6. **Custom Feature Extractor**: YahtzeeFeatureExtractor processes the 24-dim observation
+6. **Custom Feature Extractor**: YahtzeeFeatureExtractor processes the 48-dim observation
 
 ### Limitations
 
@@ -224,16 +239,16 @@ Dice: [5, 3, 2, 5, 4]
 Kept [5, 5], Re-rolled [3, 2, 4]
 
 Turn 1/13, Roll 2/3
-Dice: [5, 5, 1, 6, 2]
-Kept [5, 5], Re-rolled [1, 6, 2]
-
-Turn 1/13, Roll 3/3
 Dice: [5, 5, 5, 3, 1]
-Scored in 'Three of a Kind': 19 points
+Kept all dice, then scored in 'Three of a Kind': 19 points  # Early scoring on Roll 2!
+
+Turn 2/13, Roll 1/3
+Dice: [6, 6, 6, 6, 6]
+Kept all dice, then scored in 'Yahtzee': 50 points  # Yahtzee on Roll 1!
 
 ...
 
-TOTAL SCORE: 245
+TOTAL SCORE: 275
 ```
 
 ## License

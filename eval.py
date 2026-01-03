@@ -18,8 +18,8 @@ from src.yahtzee_engine import (
     format_dice,
     calculate_upper_section_total,
     UPPER_SECTION_BONUS,
-    decode_keep_action,
-    decode_keep_action_sorted,
+    format_multidiscrete_action,
+    get_category_name,
 )
 
 
@@ -64,26 +64,30 @@ def format_scorecard_table(scorecard, upper_bonus_earned=False):
     return table
 
 
-def format_action_description(action, dice, env):
-    """Format a human-readable description of the action taken (sorted-dice based)."""
-    if action >= 32:  # Scoring action
-        category = CATEGORIES[action]
-        score = env.scorecard[action]
-        return f"[yellow]Scored in '{category}'[/yellow]: [green]{score} points[/green]"
-    else:  # Re-roll action (based on sorted dice positions)
-        # Sort the dice to understand the action
-        sorted_dice = sorted(dice)
-        # Decode which sorted positions to keep
-        sorted_keep_mask = [(action >> i) & 1 == 1 for i in range(5)]
-        kept_values = [sorted_dice[i] for i in range(5) if sorted_keep_mask[i]]
-        reroll_values = [sorted_dice[i] for i in range(5) if not sorted_keep_mask[i]]
+def format_action_description(action, dice, roll_counter):
+    """Format a human-readable description of a MultiDiscrete action."""
+    dice_decisions = action[0:5]
+    category_choice = int(action[5])
 
-        if len(kept_values) == 5:
+    sorted_dice = sorted(dice)
+
+    if roll_counter < 2:  # Rolls 1-2: rerolling
+        # Show which dice to keep
+        kept_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 1]
+        reroll_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 0]
+
+        if len(reroll_values) == 0:
             return "[yellow]Kept all dice[/yellow]"
         elif len(kept_values) == 0:
             return "[yellow]Re-rolled all dice[/yellow]"
         else:
             return f"[yellow]Kept {kept_values}, Re-rolled {reroll_values}[/yellow]"
+    else:  # Roll 3: scoring
+        category_name = get_category_name(category_choice)
+        category_action = 32 + category_choice
+        from src.yahtzee_engine import calculate_score
+        score = calculate_score(dice, category_action)
+        return f"[yellow]Scored in '{category_name}'[/yellow]: [green]{score} points[/green]"
 
 
 def play_game(model, env, game_num=1, verbose=True):
@@ -124,12 +128,12 @@ def play_game(model, env, game_num=1, verbose=True):
         dice_before = dice.copy()
 
         # Take action
-        obs, reward, terminated, truncated, info = env.step(int(action))
+        obs, reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
 
         # Display action
         if verbose:
-            action_desc = format_action_description(int(action), dice_before, env)
+            action_desc = format_action_description(action, dice_before, roll_num - 1)
             console.print(action_desc)
 
             # If it was an invalid action, show the error

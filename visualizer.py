@@ -111,31 +111,59 @@ def load_model(model_path: str) -> MaskablePPO:
         return st.session_state.model
 
     with st.spinner('Loading model...'):
-        model = MaskablePPO.load(model_path)
-        st.session_state.model = model
-        st.session_state.model_path = model_path
-        st.session_state.model_loaded = True
+        try:
+            model = MaskablePPO.load(model_path)
 
-    st.success(f'Model loaded: {Path(model_path).name}')
-    return model
+            # Verify action space is compatible
+            from gymnasium import spaces
+
+            # Debug: Show what we detected
+            action_space_type = type(model.action_space).__name__
+
+            if not isinstance(model.action_space, spaces.MultiDiscrete):
+                st.error(
+                    f"❌ **Incompatible Model**: This model was trained with action space type '{action_space_type}'. "
+                    f"The environment now uses MultiDiscrete([2,2,2,2,2,14]). "
+                    f"Please retrain your model with the new action space."
+                )
+                return None
+
+            if model.action_space.nvec.tolist() != [2, 2, 2, 2, 2, 14]:
+                st.error(
+                    f"❌ **Incompatible Model**: Expected action space MultiDiscrete([2,2,2,2,2,14]), "
+                    f"but got MultiDiscrete({model.action_space.nvec.tolist()})."
+                )
+                return None
+
+            st.session_state.model = model
+            st.session_state.model_path = model_path
+            st.session_state.model_loaded = True
+            st.success(f'✅ Model loaded: {Path(model_path).name}')
+            return model
+
+        except Exception as e:
+            st.error(f"❌ **Error loading model**: {str(e)}")
+            return None
 
 
 def get_action_probabilities(
     model: MaskablePPO,
     obs: np.ndarray,
     action_masks: np.ndarray
-) -> Tuple[np.ndarray, int]:
+) -> Tuple[Dict, np.ndarray]:
     """
-    Extract action probabilities from policy network.
+    Extract action probabilities from policy network for MultiDiscrete action space.
 
     Args:
         model: Loaded MaskablePPO model
-        obs: Observation array (24,)
-        action_masks: Boolean mask array (45,)
+        obs: Observation array (48,)
+        action_masks: Boolean mask array (24,) for MultiDiscrete([2,2,2,2,2,14])
 
     Returns:
-        probs: Probability array (45,) - sums to 1.0
-        recommended_action: Action with highest probability
+        probs_dict: Dictionary with separate probability distributions:
+            - 'dice': List of 5 arrays, each shape (2,) for reroll/keep probabilities
+            - 'category': Array of shape (14,) for category probabilities (0-12 = score, 13 = continue)
+        recommended_action: Numpy array of shape (6,) with recommended action
     """
     # Convert to tensor and add batch dimension
     obs_tensor = torch.as_tensor(obs).unsqueeze(0).float()
@@ -151,14 +179,33 @@ def get_action_probabilities(
             action_masks=action_masks_tensor
         )
 
-        # For categorical distributions, get probabilities
-        # MaskableDistribution wraps a Categorical distribution
-        probs = distribution.distribution.probs.cpu().numpy()[0]
+        # For MultiDiscrete, use 'distributions' (plural) attribute
+        # For Discrete, use 'distribution' (singular) attribute
+        if hasattr(distribution, 'distributions') and distribution.distributions is not None:
+            # MultiDiscrete action space - distribution.distributions is a list of Categoricals
+            probs_dict = {}
+            probs_dict['dice'] = []
+            for i in range(5):
+                # Each die has 2 options: reroll, keep
+                die_probs = distribution.distributions[i].probs.cpu().numpy()[0]
+                probs_dict['dice'].append(die_probs)
 
-    # Get recommended action (highest probability)
-    recommended_action = int(np.argmax(probs))
+            # Category has 14 options (0-12 = score in category, 13 = continue rolling)
+            probs_dict['category'] = distribution.distributions[5].probs.cpu().numpy()[0]
+        else:
+            raise ValueError(
+                "This model was trained with the old Discrete(45) action space. "
+                "The environment now uses MultiDiscrete([2,2,2,2,2,14]). "
+                "Please retrain your model with the new action space."
+            )
 
-    return probs, recommended_action
+    # Get recommended action (highest probability for each dimension)
+    recommended_action = np.zeros(6, dtype=np.int64)
+    for i in range(5):
+        recommended_action[i] = int(np.argmax(probs_dict['dice'][i]))
+    recommended_action[5] = int(np.argmax(probs_dict['category']))
+
+    return probs_dict, recommended_action
 
 
 def get_value_estimate(
@@ -170,7 +217,7 @@ def get_value_estimate(
 
     Args:
         model: Loaded MaskablePPO model
-        obs: Observation array (24,)
+        obs: Observation array (48,)
 
     Returns:
         value: Estimated state value
@@ -202,29 +249,30 @@ def build_observation_from_widgets(
     turns_completed: int
 ) -> np.ndarray:
     """
-    Construct normalized 24-dim observation from UI widgets.
+    Construct normalized 48-dim observation from UI widgets.
     Mirrors the logic in YahtzeeEnv._get_observation().
     """
-    obs = np.zeros(24, dtype=np.float32)
+    obs = np.zeros(48, dtype=np.float32)
 
-    # Dice counts (0-5): normalized by /5
-    for die_value in dice_values:
-        obs[die_value - 1] += 0.2
+    # Dice: sorted one-hot encoding (5 dice x 6 values = 30 dimensions)
+    sorted_dice = sorted(dice_values)
+    for i, die_value in enumerate(sorted_dice):
+        obs[i * 6 + (die_value - 1)] = 1.0
 
-    # Scorecard (6-18): -1 for empty, score/50 for filled
+    # Scorecard (30-42): -1 for empty, score/50 for filled
     for i, category_action in enumerate(range(32, 45)):
         score = scorecard[category_action]
-        obs[6 + i] = -1.0 if score == -1 else score / 50.0
+        obs[30 + i] = -1.0 if score == -1 else score / 50.0
 
-    # Roll counter (19-21): one-hot
-    obs[19 + roll_counter] = 1.0
+    # Roll counter (43-45): one-hot
+    obs[43 + roll_counter] = 1.0
 
-    # Bonus progress (22): (63 - upper_sum) / 63
+    # Bonus progress (46): (63 - upper_sum) / 63
     upper_sum = calculate_upper_section_total(scorecard)
-    obs[22] = (63.0 - upper_sum) / 63.0
+    obs[46] = (63.0 - upper_sum) / 63.0
 
-    # Turn progress (23): turns_completed / 13
-    obs[23] = turns_completed / 13.0
+    # Turn progress (47): turns_completed / 13
+    obs[47] = turns_completed / 13.0
 
     return obs
 
@@ -234,20 +282,39 @@ def build_action_masks_from_widgets(
     roll_counter: int
 ) -> np.ndarray:
     """
-    Build action mask array matching YahtzeeEnv.action_masks().
+    Build action mask array for MultiDiscrete space matching YahtzeeEnv.action_masks().
+
+    Shape: (24,) = sum([2,2,2,2,2,14])
+    Layout:
+        - Indices 0-9: Dice decisions (2 options per die × 5 dice)
+        - Indices 10-22: Category selection (13 scoring categories)
+        - Index 23: Continue rolling action
     """
-    masks = np.ones(45, dtype=bool)
+    # Initialize all masks to False
+    mask = np.zeros(24, dtype=np.bool_)
 
-    # Mask re-roll actions if on Roll 3
-    if roll_counter >= 2:
-        masks[0:32] = False
+    if roll_counter < 2:  # Rolls 1-2: can reroll or score early
+        # Enable all dice decisions (indices 0-9)
+        mask[0:10] = True
 
-    # Mask filled scorecard categories
-    for action in range(32, 45):
-        if scorecard[action] != -1:
-            masks[action] = False
+        # Enable unfilled scoring categories (indices 10-22)
+        for i, category_action in enumerate(range(32, 45)):
+            if scorecard[category_action] == -1:  # Empty
+                mask[10 + i] = True
 
-    return masks
+        # Enable continue action (index 23)
+        mask[23] = True
+
+    else:  # Roll 3: must score
+        # All dice decisions masked (indices 0-9)
+        # Continue action masked (index 23)
+
+        # Enable unfilled scoring categories (indices 10-22)
+        for i, category_action in enumerate(range(32, 45)):
+            if scorecard[category_action] == -1:  # Empty
+                mask[10 + i] = True
+
+    return mask
 
 
 def render_manual_mode():
@@ -379,17 +446,19 @@ def render_manual_mode():
     # Show observation details
     with st.expander("View Raw Observation Vector"):
         st.text(f"Shape: {obs.shape}")
-        st.text(f"Observation vector (24 dimensions):")
+        st.text(f"Observation vector (48 dimensions):")
         for i, val in enumerate(obs):
-            if i < 6:
-                st.text(f"  [{i}] Dice count ({i+1}'s): {val:.3f}")
-            elif i < 19:
-                cat_idx = i - 6 + 32
+            if i < 30:
+                die_idx = i // 6
+                face_value = (i % 6) + 1
+                st.text(f"  [{i}] Die {die_idx+1} (face={face_value}): {val:.3f}")
+            elif i < 43:
+                cat_idx = i - 30 + 32
                 st.text(f"  [{i}] {CATEGORIES[cat_idx]}: {val:.3f}")
-            elif i < 22:
-                roll_num = i - 19 + 1
+            elif i < 46:
+                roll_num = i - 43 + 1
                 st.text(f"  [{i}] Roll {roll_num}: {val:.3f}")
-            elif i == 22:
+            elif i == 46:
                 st.text(f"  [{i}] Bonus progress: {val:.3f}")
             else:
                 st.text(f"  [{i}] Turn progress: {val:.3f}")
@@ -429,10 +498,10 @@ def step_simulation(
     )
 
     # Take step
-    next_obs, reward, terminated, truncated, info = env.step(int(action))
+    next_obs, reward, terminated, truncated, info = env.step(action)
     done = terminated or truncated
 
-    return next_obs, int(action), reward, done, info
+    return next_obs, action, reward, done, info
 
 
 def render_simulation_mode():
@@ -500,18 +569,12 @@ def render_simulation_mode():
                     reward = entry['reward']
                     roll_num = entry['roll_num']
 
-                    # Format action description
-                    if action >= 32:
-                        action_desc = f"Scored in **{CATEGORIES[action]}** (Reward: {reward})"
-                    else:
-                        kept_mask = decode_keep_action(action)
-                        kept_positions = [i+1 for i, k in enumerate(kept_mask) if k]
-                        if action == 31:
-                            action_desc = "Kept all dice"
-                        elif action == 0:
-                            action_desc = "Re-rolled all dice"
-                        else:
-                            action_desc = f"Kept dice at positions {kept_positions}"
+                    # Format action description for MultiDiscrete
+                    from src.yahtzee_engine import format_multidiscrete_action
+                    # roll_num is 1-indexed, convert to 0-indexed roll_counter
+                    action_desc = format_multidiscrete_action(action, dice, roll_num - 1)
+                    if reward > 0:
+                        action_desc += f" (Reward: {reward})"
 
                     st.text(f"Step {entry['step']+1} - Roll {roll_num}/3: {dice} → {action_desc}")
 
@@ -527,104 +590,174 @@ def render_simulation_mode():
 # =============================================================================
 
 def render_action_probabilities(
-    probs: np.ndarray,
+    probs_dict: Dict,
     action_masks: np.ndarray,
-    recommended_action: int,
+    recommended_action: np.ndarray,
     dice: List[int]
 ):
-    """Display action probabilities as interactive bar chart."""
+    """
+    Display action probabilities for MultiDiscrete action space.
+
+    Shows separate visualizations for:
+    - Dice keep/reroll probabilities (when on Rolls 1-2)
+    - Category/Continue selection probabilities (all rolls, with continue on Rolls 1-2)
+    """
     st.subheader("Action Probabilities")
 
-    # Create action labels
-    action_labels = []
-    for i in range(45):
-        if i <= 31:
-            if i == 0:
-                action_labels.append("Re-roll all")
-            elif i == 31:
-                action_labels.append("Keep all")
-            else:
-                # Decode based on sorted dice positions (not original positions)
-                sorted_dice = sorted(dice)
-                # Decode which sorted positions to keep
-                sorted_keep_mask = [(i >> j) & 1 == 1 for j in range(5)]
-                # Get the kept and re-rolled values from sorted dice
-                kept_values = [sorted_dice[j] for j in range(5) if sorted_keep_mask[j]]
-                rerolled_values = [sorted_dice[j] for j in range(5) if not sorted_keep_mask[j]]
+    sorted_dice = sorted(dice)
 
-                if rerolled_values:
-                    rerolled_str = ','.join(map(str, rerolled_values))  # Already sorted
-                    kept_str = ','.join(map(str, kept_values))  # Already sorted
-                    action_labels.append(f"Keep [{kept_str}], re-roll [{rerolled_str}]")
-                else:
-                    action_labels.append("Keep all")
-        else:
-            action_labels.append(CATEGORIES[i])
+    # Check which phase we're in based on masks
+    # Dice decisions are indices 0-9, categories are indices 10-22, continue is index 23
+    dice_active = any(action_masks[0:10])
+    category_active = any(action_masks[10:24])  # Includes continue action
+    continue_active = action_masks[23] if len(action_masks) > 23 else False
 
-    # Filter to valid actions only
-    valid_indices = np.where(action_masks)[0]
-    valid_probs = probs[valid_indices]
-    valid_labels = [action_labels[i] for i in valid_indices]
+    if dice_active:
+        # Rolls 1-2: Show dice keep/reroll probabilities
+        st.write("**Dice Keep/Reroll Probabilities** (sorted dice)")
 
-    # Aggregate probabilities for duplicate labels (e.g., when dice have same values)
-    label_to_prob = {}
-    label_to_actions = {}
-    for idx, (label, prob) in enumerate(zip(valid_labels, valid_probs)):
-        action = valid_indices[idx]
-        if label in label_to_prob:
-            label_to_prob[label] += prob
-            label_to_actions[label].append(action)
-        else:
-            label_to_prob[label] = prob
-            label_to_actions[label] = [action]
+        dice_data = []
+        for i in range(5):
+            die_value = sorted_dice[i]
+            reroll_prob = probs_dict['dice'][i][0]
+            keep_prob = probs_dict['dice'][i][1]
+            recommended_choice = "Keep" if recommended_action[i] == 1 else "Reroll"
 
-    # Sort by aggregated probability (descending)
-    sorted_labels = sorted(label_to_prob.items(), key=lambda x: x[1], reverse=True)
-    top_k = min(10, len(sorted_labels))
+            dice_data.append({
+                'Die Position': f"#{i+1}",
+                'Value': str(die_value),
+                'Reroll Prob': f"{reroll_prob:.1%}",
+                'Keep Prob': f"{keep_prob:.1%}",
+                'Recommended': recommended_choice
+            })
 
-    top_labels = [label for label, _ in sorted_labels[:top_k]]
-    top_probs = np.array([prob for _, prob in sorted_labels[:top_k]])
-    # For recommended action highlighting, check if any action in the group is recommended
-    top_has_recommended = [recommended_action in label_to_actions[label] for label in top_labels]
+        st.dataframe(dice_data, use_container_width=True, hide_index=True)
 
-    # Color recommended action differently
-    colors = ['lightgreen' if has_rec else 'lightblue'
-              for has_rec in top_has_recommended]
+        # Visualize as stacked bar chart
+        fig = go.Figure()
 
-    # Create bar chart
-    fig = go.Figure(data=[
-        go.Bar(
-            x=top_labels,
-            y=top_probs,
-            marker_color=colors,
-            text=[f"{p:.1%}" for p in top_probs],
-            textposition='outside'
+        positions = [f"Die #{i+1} (value: {sorted_dice[i]})" for i in range(5)]
+        reroll_probs = [probs_dict['dice'][i][0] for i in range(5)]
+        keep_probs = [probs_dict['dice'][i][1] for i in range(5)]
+
+        fig.add_trace(go.Bar(
+            name='Reroll',
+            x=positions,
+            y=reroll_probs,
+            marker_color='lightcoral',
+            text=[f"{p:.1%}" for p in reroll_probs],
+            textposition='inside'
+        ))
+
+        fig.add_trace(go.Bar(
+            name='Keep',
+            x=positions,
+            y=keep_probs,
+            marker_color='lightgreen',
+            text=[f"{p:.1%}" for p in keep_probs],
+            textposition='inside'
+        ))
+
+        fig.update_layout(
+            barmode='stack',
+            title="Dice Decision Probabilities",
+            xaxis_title="Die (sorted position)",
+            yaxis_title="Probability",
+            height=400,
+            yaxis_range=[0, 1]
         )
-    ])
 
-    fig.update_layout(
-        title="Top 10 Action Probabilities",
-        xaxis_title="Action",
-        yaxis_title="Probability",
-        yaxis_range=[0, max(top_probs) * 1.2] if len(top_probs) > 0 else [0, 1],
-        height=400
-    )
+        st.plotly_chart(fig, use_container_width=True)
 
-    st.plotly_chart(fig, use_container_width=True)
+        # Show recommended dice action
+        kept_dice = [sorted_dice[i] for i in range(5) if recommended_action[i] == 1]
+        rerolled_dice = [sorted_dice[i] for i in range(5) if recommended_action[i] == 0]
+        if len(kept_dice) == 0:
+            rec_str = "Reroll all dice"
+        elif len(rerolled_dice) == 0:
+            rec_str = "Keep all dice"
+        else:
+            rec_str = f"Keep {kept_dice}, Reroll {rerolled_dice}"
+        st.info(f"🎲 **Dice Decision:** {rec_str}")
 
-    # Show recommended action
-    recommended_label = action_labels[recommended_action]
-    recommended_prob = label_to_prob[recommended_label]
-    st.info(f"🎯 **Recommended Action:** {recommended_label} ({recommended_prob:.1%})")
+    if category_active:
+        # Show category selection probabilities (including continue on Rolls 1-2)
+        from src.yahtzee_engine import get_category_name
 
-    # Show all probabilities in expandable table (aggregated)
-    with st.expander("View all action probabilities (aggregated by dice values)"):
-        all_sorted_labels = sorted(label_to_prob.items(), key=lambda x: x[1], reverse=True)
-        df_data = {
-            'Action': [label for label, _ in all_sorted_labels],
-            'Probability': [f"{prob:.4f}" for _, prob in all_sorted_labels],
-        }
-        st.dataframe(df_data, use_container_width=True, hide_index=True)
+        if continue_active:
+            st.write("**Score Now or Continue Rolling?**")
+        else:
+            st.write("**Category Selection Probabilities**")
+
+        # Create category labels and probabilities (14 options: 0-12 = categories, 13 = continue)
+        category_labels = [get_category_name(i) for i in range(13)] + ["Continue Rolling"]
+        category_probs = probs_dict['category']
+
+        # Filter to valid categories only (based on masks)
+        valid_category_indices = []
+        for i in range(13):
+            if action_masks[10 + i]:  # Category i is at index 10+i in flattened mask
+                valid_category_indices.append(i)
+        # Check continue action (index 23)
+        if len(action_masks) > 23 and action_masks[23]:
+            valid_category_indices.append(13)  # Continue is category index 13
+
+        valid_labels = [category_labels[i] for i in valid_category_indices]
+        valid_probs = [category_probs[i] for i in valid_category_indices]
+
+        # Sort by probability
+        sorted_indices = np.argsort(valid_probs)[::-1]
+        sorted_labels = [valid_labels[i] for i in sorted_indices]
+        sorted_probs = [valid_probs[i] for i in sorted_indices]
+
+        # Highlight recommended
+        recommended_cat_idx = int(recommended_action[5])
+        if recommended_cat_idx == 13:
+            recommended_cat_name = "Continue Rolling"
+        else:
+            recommended_cat_name = get_category_name(recommended_cat_idx)
+
+        # Color coding: green for recommended, orange for continue, blue for scoring categories
+        colors = []
+        for label in sorted_labels:
+            if label == recommended_cat_name:
+                colors.append('lightgreen')
+            elif label == "Continue Rolling":
+                colors.append('orange')
+            else:
+                colors.append('lightblue')
+
+        # Create bar chart
+        fig = go.Figure(data=[
+            go.Bar(
+                x=sorted_labels,
+                y=sorted_probs,
+                marker_color=colors,
+                text=[f"{p:.1%}" for p in sorted_probs],
+                textposition='outside'
+            )
+        ])
+
+        chart_title = "Score vs Continue Probabilities" if continue_active else "Category Selection Probabilities"
+        fig.update_layout(
+            title=chart_title,
+            xaxis_title="Action",
+            yaxis_title="Probability",
+            yaxis_range=[0, max(sorted_probs) * 1.2] if len(sorted_probs) > 0 else [0, 1],
+            height=400
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+        # Show recommended action
+        recommended_prob = category_probs[recommended_cat_idx]
+        if recommended_cat_idx == 13:
+            st.info(f"🎯 **Recommended Action:** Continue Rolling ({recommended_prob:.1%})")
+        else:
+            from src.yahtzee_engine import calculate_score
+            category_action = 32 + recommended_cat_idx
+            score = calculate_score(dice, category_action)
+            st.info(f"🎯 **Recommended Category:** {recommended_cat_name} ({recommended_prob:.1%}) - would score {score} points")
 
 
 def render_value_estimate(value: float):
@@ -760,9 +893,14 @@ def render_sidebar():
                     st.error(f"Error loading model: {e}")
 
         # Model info
-        if st.session_state.model_loaded:
+        if st.session_state.model_loaded and st.session_state.model is not None:
             st.success("✅ Model loaded")
             st.caption(f"Path: {Path(st.session_state.model_path).name}")
+            if st.button("🗑️ Clear Model Cache"):
+                st.session_state.model = None
+                st.session_state.model_loaded = False
+                st.session_state.model_path = None
+                st.rerun()
         else:
             st.info("No model loaded")
 
@@ -802,16 +940,22 @@ def main():
     if st.session_state.mode == "Manual Mode":
         obs, action_masks = render_manual_mode()
 
-        if st.session_state.model_loaded:
+        if st.session_state.model_loaded and st.session_state.model is not None:
             st.divider()
 
-            # Get model outputs
-            probs, recommended_action = get_action_probabilities(
-                st.session_state.model,
-                obs,
-                action_masks
-            )
-            value = get_value_estimate(st.session_state.model, obs)
+            try:
+                # Get model outputs
+                probs, recommended_action = get_action_probabilities(
+                    st.session_state.model,
+                    obs,
+                    action_masks
+                )
+                value = get_value_estimate(st.session_state.model, obs)
+            except ValueError as e:
+                st.error(f"❌ {str(e)}")
+                st.session_state.model_loaded = False
+                st.session_state.model = None
+                return
 
             # Display outputs
             col1, col2 = st.columns([2, 1])
@@ -838,16 +982,22 @@ def main():
     else:  # Simulation Mode
         obs, action_masks = render_simulation_mode()
 
-        if obs is not None and action_masks is not None:
+        if obs is not None and action_masks is not None and st.session_state.model is not None:
             st.divider()
 
-            # Get model outputs
-            probs, recommended_action = get_action_probabilities(
-                st.session_state.model,
-                obs,
-                action_masks
-            )
-            value = get_value_estimate(st.session_state.model, obs)
+            try:
+                # Get model outputs
+                probs, recommended_action = get_action_probabilities(
+                    st.session_state.model,
+                    obs,
+                    action_masks
+                )
+                value = get_value_estimate(st.session_state.model, obs)
+            except ValueError as e:
+                st.error(f"❌ {str(e)}")
+                st.session_state.model_loaded = False
+                st.session_state.model = None
+                return
 
             # Display outputs
             col1, col2 = st.columns([2, 1])

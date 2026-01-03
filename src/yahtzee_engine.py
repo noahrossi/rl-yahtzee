@@ -265,6 +265,9 @@ def format_yahtzee_step(
     """
     Format a single step for human-readable logging.
 
+    DEPRECATED: This function is for the old Discrete(45) action space.
+    Use format_multidiscrete_action() for the new MultiDiscrete action space.
+
     Args:
         roll_num: Current roll number (1, 2, or 3)
         dice: Current dice values
@@ -290,3 +293,94 @@ def format_yahtzee_step(
         lines.append(f"Action: Kept {kept_values}, Re-rolled {rerolled_values}")
 
     return "\n".join(lines)
+
+
+def decode_multidiscrete_action(action, dice: List[int]):
+    """
+    Decode MultiDiscrete action into keep/reroll decisions and category choice.
+
+    Args:
+        action: Array-like of shape (6,) from MultiDiscrete([2,2,2,2,2,13])
+        dice: Current dice values (5 integers)
+
+    Returns:
+        tuple: (keep_mask, category_action)
+            - keep_mask: Boolean list for original die positions (True=keep, False=reroll)
+            - category_action: Integer 32-44 for scoring category
+    """
+    import numpy as np
+
+    dice_decisions = action[0:5]  # Binary: 0=reroll, 1=keep
+    category_choice = int(action[5])  # 0-12 = categories
+
+    # Map sorted dice decisions back to original positions
+    sorted_indices = np.argsort(dice)
+    keep_mask = [False] * 5
+    for sorted_pos in range(5):
+        if dice_decisions[sorted_pos] == 1:  # Keep this die
+            original_pos = sorted_indices[sorted_pos]
+            keep_mask[original_pos] = True
+
+    # Map category choice to action index (0→32, 1→33, ..., 12→44)
+    category_action = 32 + category_choice
+
+    return keep_mask, category_action
+
+
+def get_category_name(category_choice: int) -> str:
+    """
+    Get human-readable name for category choice.
+
+    Args:
+        category_choice: Integer 0-12 representing category
+
+    Returns:
+        Category name (e.g., "Aces", "Full House", "Chance")
+    """
+    category_action = 32 + category_choice
+    return CATEGORIES[category_action]
+
+
+def format_multidiscrete_action(action, dice: List[int], roll_counter: int) -> str:
+    """
+    Format a human-readable description of a MultiDiscrete action.
+
+    Args:
+        action: Array-like of shape (6,) from MultiDiscrete([2,2,2,2,2,14])
+        dice: Current dice values
+        roll_counter: Current roll number (0=Roll 1, 1=Roll 2, 2=Roll 3)
+
+    Returns:
+        Human-readable string describing the action
+    """
+    dice_decisions = action[0:5]
+    category_choice = int(action[5])
+
+    sorted_dice = sorted(dice)
+
+    # Format dice decisions for rolls 1-2
+    kept_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 1]
+    reroll_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 0]
+
+    if len(reroll_values) == 0:
+        dice_str = "Kept all dice"
+    elif len(kept_values) == 0:
+        dice_str = "Re-rolled all dice"
+    else:
+        dice_str = f"Kept {kept_values}, Re-rolled {reroll_values}"
+
+    if roll_counter < 2:  # Rolls 1-2: can continue or score early
+        if category_choice == 13:
+            # Continue rolling
+            return dice_str
+        else:
+            # Early scoring
+            category_name = get_category_name(category_choice)
+            category_action = 32 + category_choice
+            score = calculate_score(dice, category_action)
+            return f"{dice_str}, then scored in '{category_name}': {score} points"
+    else:  # Roll 3: must score
+        category_name = get_category_name(category_choice)
+        category_action = 32 + category_choice
+        score = calculate_score(dice, category_action)
+        return f"Scored in '{category_name}': {score} points"
