@@ -142,6 +142,9 @@ def decode_keep_action(action: int) -> List[bool]:
     """
     Decode a keep/re-roll action (0-31) into a list of 5 booleans.
 
+    DEPRECATED: This is the old position-based decoder.
+    Use decode_keep_action_sorted() instead for sorted-dice based actions.
+
     Args:
         action: Integer from 0-31
 
@@ -149,6 +152,45 @@ def decode_keep_action(action: int) -> List[bool]:
         List of 5 booleans where True means keep, False means re-roll
     """
     return [(action >> i) & 1 == 1 for i in range(5)]
+
+
+def decode_keep_action_sorted(action: int, dice: List[int]) -> List[bool]:
+    """
+    Decode a keep/re-roll action (0-31) based on SORTED dice positions.
+
+    The action bits refer to positions in the sorted dice array, not the original positions.
+    This solves the permutation problem where different orderings of the same dice
+    would map to different actions.
+
+    Example:
+        dice = [3, 1, 5, 1, 6]
+        sorted dice = [1, 1, 3, 5, 6]
+        action = 12 (0b01100) means keep sorted indices 2,3 (values 3 and 5)
+        This maps to keeping original positions [0, 2]
+
+    Args:
+        action: Integer from 0-31 (binary encoding of which sorted positions to keep)
+        dice: List of 5 dice values
+
+    Returns:
+        List of 5 booleans where True means keep, False means re-roll (in original positions)
+    """
+    import numpy as np
+
+    # Get indices that would sort the dice
+    sorted_indices = np.argsort(dice)
+
+    # Decode which sorted positions to keep
+    sorted_keep_mask = [(action >> i) & 1 == 1 for i in range(5)]
+
+    # Map back to original positions
+    original_keep_mask = [False] * 5
+    for sorted_pos, keep in enumerate(sorted_keep_mask):
+        if keep:
+            original_pos = sorted_indices[sorted_pos]
+            original_keep_mask[original_pos] = True
+
+    return original_keep_mask
 
 
 def calculate_upper_section_total(scorecard: Dict[int, int]) -> int:

@@ -10,6 +10,7 @@ from typing import Dict, Tuple, Any, List, Optional
 from src.yahtzee_engine import (
     calculate_score,
     decode_keep_action,
+    decode_keep_action_sorted,
     check_upper_section_bonus,
     calculate_upper_section_total,
     UPPER_SECTION_BONUS,
@@ -187,8 +188,8 @@ class YahtzeeEnv(gym.Env):
                 self.invalid_move_count += 1
                 return self._get_observation(), reward, terminated, truncated, info
 
-            # Valid re-roll: decode and apply
-            kept = decode_keep_action(action)
+            # Valid re-roll: decode based on sorted dice positions
+            kept = decode_keep_action_sorted(action, self.dice.tolist())
             for i in range(5):
                 if not kept[i]:  # Re-roll this die
                     self.dice[i] = self.np_random.integers(1, 7)

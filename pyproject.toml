@@ -17,6 +17,7 @@ dependencies = [
     "optuna>=3.5.0",
     "optuna-dashboard>=0.15.0",
     "plotly>=5.18.0",
+    "streamlit>=1.52.2",
 ]
 
 [build-system]

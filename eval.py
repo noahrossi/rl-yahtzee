@@ -19,6 +19,7 @@ from src.yahtzee_engine import (
     calculate_upper_section_total,
     UPPER_SECTION_BONUS,
     decode_keep_action,
+    decode_keep_action_sorted,
 )
 
 
@@ -64,23 +65,24 @@ def format_scorecard_table(scorecard, upper_bonus_earned=False):
 
 
 def format_action_description(action, dice, env):
-    """Format a human-readable description of the action taken."""
+    """Format a human-readable description of the action taken (sorted-dice based)."""
     if action >= 32:  # Scoring action
         category = CATEGORIES[action]
         score = env.scorecard[action]
         return f"[yellow]Scored in '{category}'[/yellow]: [green]{score} points[/green]"
-    else:  # Re-roll action
-        kept = decode_keep_action(action)
-        kept_indices = [i for i in range(5) if kept[i]]
-        reroll_indices = [i for i in range(5) if not kept[i]]
+    else:  # Re-roll action (based on sorted dice positions)
+        # Sort the dice to understand the action
+        sorted_dice = sorted(dice)
+        # Decode which sorted positions to keep
+        sorted_keep_mask = [(action >> i) & 1 == 1 for i in range(5)]
+        kept_values = [sorted_dice[i] for i in range(5) if sorted_keep_mask[i]]
+        reroll_values = [sorted_dice[i] for i in range(5) if not sorted_keep_mask[i]]
 
-        if len(kept_indices) == 5:
+        if len(kept_values) == 5:
             return "[yellow]Kept all dice[/yellow]"
-        elif len(kept_indices) == 0:
+        elif len(kept_values) == 0:
             return "[yellow]Re-rolled all dice[/yellow]"
         else:
-            kept_values = [dice[i] for i in kept_indices]
-            reroll_values = [dice[i] for i in reroll_indices]
             return f"[yellow]Kept {kept_values}, Re-rolled {reroll_values}[/yellow]"
 
 
