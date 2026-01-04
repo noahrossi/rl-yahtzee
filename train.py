@@ -262,6 +262,128 @@ class OptunaPruningCallback(BaseCallback):
         return float(np.mean(scores))
 
 
+class ScenarioEvalCallback(BaseCallback):
+    """
+    Callback to evaluate model on specific game scenarios and log action probabilities.
+    Currently evaluates: dice=[1,1,1,1,1], roll=1, empty scorecard.
+    Logs probability of scoring yahtzee to WandB.
+    """
+
+    def __init__(self, eval_freq: int = 10000, verbose: int = 0):
+        super().__init__(verbose)
+        self.eval_freq = eval_freq
+        self.last_eval_step = 0
+        self.scenario_obs = self._build_scenario_obs()
+        self.scenario_mask = self._build_scenario_mask()
+
+    def _build_scenario_obs(self) -> np.ndarray:
+        """Build observation for dice=[1,1,1,1,1], roll=1, empty scorecard."""
+        obs = np.zeros(48, dtype=np.float32)
+
+        # Dice [1,1,1,1,1] sorted one-hot: all 5 dice are 1s
+        for i in range(5):
+            obs[i * 6 + 0] = 1.0  # die value 1 → offset 0
+
+        # Scorecard: all empty (-1)
+        obs[30:43] = -1.0
+
+        # Roll counter: roll 1 → index 43
+        obs[43] = 1.0
+
+        # Bonus progress: (63 - 0) / 63 = 1.0
+        obs[46] = 1.0
+
+        # Turn progress: 0/13 = 0.0
+        obs[47] = 0.0
+
+        return obs
+
+    def _build_scenario_mask(self) -> np.ndarray:
+        """Build action mask for roll 1 with empty scorecard (all actions valid)."""
+        mask = np.ones(24, dtype=np.bool_)
+        return mask
+
+    def _get_category_probs(self) -> np.ndarray:
+        """Extract category choice probabilities from the model."""
+        obs_tensor = th.as_tensor(self.scenario_obs).float().unsqueeze(0).to(self.model.device)
+
+        with th.no_grad():
+            # Use policy.get_distribution which handles action masks properly
+            distribution = self.model.policy.get_distribution(obs_tensor, action_masks=self.scenario_mask)
+            # For MultiDiscrete, distribution.distributions is a list of MaskableCategorical
+            # Category choice is the 6th dimension (index 5), shape (1, 14)
+            category_probs = distribution.distributions[5].probs[0].cpu().numpy()
+
+        return category_probs
+
+    def _on_step(self) -> bool:
+        if self.num_timesteps - self.last_eval_step >= self.eval_freq:
+            self.last_eval_step = self.num_timesteps
+
+            try:
+                probs = self._get_category_probs()
+                yahtzee_prob = float(probs[11])  # Yahtzee is category index 11
+
+                if wandb.run is not None:
+                    wandb.log({
+                        "scenario/yahtzee_dice_score_yahtzee_prob": yahtzee_prob,
+                    }, step=self.num_timesteps)
+
+                if self.verbose:
+                    print(f"Scenario eval @ {self.num_timesteps}: P(score yahtzee | [1,1,1,1,1]) = {yahtzee_prob:.4f}")
+            except Exception as e:
+                if self.verbose:
+                    print(f"Scenario eval failed: {e}")
+
+        return True
+
+
+class RolloutYahtzeeCounter(BaseCallback):
+    """
+    Callback to count yahtzee observations in each rollout buffer.
+    Logs count to WandB after each rollout.
+    """
+
+    def __init__(self, verbose: int = 0):
+        super().__init__(verbose)
+        self.rollout_count = 0
+
+    def _is_yahtzee_obs(self, obs: np.ndarray) -> bool:
+        """Check if observation represents a yahtzee (all 5 dice same value)."""
+        # Dice are in first 30 dims: 5 dice × 6 one-hot
+        dice_values = []
+        for i in range(5):
+            die_onehot = obs[i * 6 : (i + 1) * 6]
+            if die_onehot.sum() > 0:
+                dice_values.append(np.argmax(die_onehot))
+        return len(dice_values) == 5 and len(set(dice_values)) == 1
+
+    def _on_rollout_end(self) -> None:
+        """Called after rollout collection, before training update."""
+        self.rollout_count += 1
+        buffer = self.model.rollout_buffer
+        observations = buffer.observations  # shape: (n_steps, n_envs, obs_dim)
+
+        n_steps, n_envs, _ = observations.shape
+        yahtzee_count = sum(
+            1 for step in range(n_steps) for env_idx in range(n_envs)
+            if self._is_yahtzee_obs(observations[step, env_idx])
+        )
+        total_obs = n_steps * n_envs
+
+        if wandb.run is not None:
+            wandb.log({
+                "rollout/yahtzee_count": yahtzee_count,
+                "rollout/yahtzee_rate": yahtzee_count / total_obs if total_obs > 0 else 0,
+            }, step=self.num_timesteps)
+
+        if self.verbose:
+            print(f"Rollout {self.rollout_count}: {yahtzee_count}/{total_obs} yahtzees")
+
+    def _on_step(self) -> bool:
+        return True
+
+
 def make_env(seed=None, invalid_move_penalty=0.0):
     """Create and wrap the environment with action masking."""
 
@@ -414,7 +536,9 @@ def train(
 
     yahtzee_callback = YahtzeeMetricsCallback(verbose=1)
     profiling_callback = ProfilingCallback(log_freq=1, verbose=1)
-    callbacks.extend([yahtzee_callback, profiling_callback])
+    scenario_callback = ScenarioEvalCallback(eval_freq=10000, verbose=1)
+    rollout_counter = RolloutYahtzeeCounter(verbose=1)
+    callbacks.extend([yahtzee_callback, profiling_callback, scenario_callback, rollout_counter])
 
     # Add Optuna pruning callback if trial is provided
     if trial is not None:
