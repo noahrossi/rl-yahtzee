@@ -5,6 +5,8 @@ Yahtzee game engine with pure Python logic for scoring and state management.
 from typing import List, Dict
 from collections import Counter
 
+import numpy as np
+
 
 # Category indices (for actions 32-44)
 CATEGORIES = {
@@ -159,8 +161,6 @@ def decode_keep_action_sorted(action: int, dice: List[int]) -> List[bool]:
     Returns:
         List of 5 booleans where True means keep, False means re-roll (in original positions)
     """
-    import numpy as np
-
     # Get indices that would sort the dice
     sorted_indices = np.argsort(dice)
 
@@ -252,8 +252,6 @@ def decode_multidiscrete_action(action, dice: List[int]):
             - keep_mask: Boolean list for original die positions (True=keep, False=reroll)
             - category_action: Integer 32-44 for scoring category
     """
-    import numpy as np
-
     dice_decisions = action[0:5]  # Binary: 0=reroll, 1=keep
     category_choice = int(action[5])  # 0-12 = categories
 
