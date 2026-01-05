@@ -583,27 +583,7 @@ def render_action_probabilities(
     category_active = any(action_masks[10:23])
 
     if dice_active:
-        # Rolls 1-2: Show dice keep/reroll probabilities
-        st.write("**Dice Keep/Reroll Probabilities** (sorted dice)")
-
-        dice_data = []
-        for i in range(5):
-            die_value = sorted_dice[i]
-            reroll_prob = probs_dict['dice'][i][0]
-            keep_prob = probs_dict['dice'][i][1]
-            recommended_choice = "Keep" if recommended_action[i] == 1 else "Reroll"
-
-            dice_data.append({
-                'Die Position': f"#{i+1}",
-                'Value': str(die_value),
-                'Reroll Prob': f"{reroll_prob:.1%}",
-                'Keep Prob': f"{keep_prob:.1%}",
-                'Recommended': recommended_choice
-            })
-
-        st.dataframe(dice_data, use_container_width=True, hide_index=True)
-
-        # Visualize as stacked bar chart
+        # Rolls 1-2: Show dice keep/reroll probabilities as stacked bar chart
         fig = go.Figure()
 
         positions = [f"Die #{i+1} (value: {sorted_dice[i]})" for i in range(5)]
