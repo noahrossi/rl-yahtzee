@@ -38,7 +38,12 @@ class YahtzeeEnv(gym.Env):
 
     metadata = {"render_modes": ["human"]}
 
-    def __init__(self, render_mode: Optional[str] = None, invalid_move_penalty: float = 0.0):
+    def __init__(
+        self,
+        render_mode: Optional[str] = None,
+        invalid_move_penalty: float = 0.0,
+        yahtzee_boost_prob: float = 0.0,
+    ):
         super().__init__()
 
         # Action space: MultiDiscrete with 5 binary dice decisions + 14 category choices
@@ -52,6 +57,7 @@ class YahtzeeEnv(gym.Env):
 
         self.render_mode = render_mode
         self.invalid_move_penalty = invalid_move_penalty
+        self.yahtzee_boost_prob = yahtzee_boost_prob
 
         # Game state
         self.dice: np.ndarray = np.zeros(5, dtype=np.int32)
@@ -73,6 +79,15 @@ class YahtzeeEnv(gym.Env):
         self.np_random, seed = gym.utils.seeding.np_random(seed)
         return [seed]
 
+    def _roll_all_dice(self) -> np.ndarray:
+        """Roll all 5 dice, with optional yahtzee boost."""
+        if self.yahtzee_boost_prob > 0 and self.np_random.random() < self.yahtzee_boost_prob:
+            # Force a yahtzee: all dice same value
+            value = self.np_random.integers(1, 7)
+            return np.full(5, value, dtype=np.int32)
+        else:
+            return self.np_random.integers(1, 7, size=5, dtype=np.int32)
+
     def reset(
         self, seed: Optional[int] = None, options: Optional[Dict] = None
     ) -> Tuple[np.ndarray, Dict]:
@@ -86,7 +101,7 @@ class YahtzeeEnv(gym.Env):
         self.scorecard = {i: -1 for i in range(32, 45)}
 
         # Roll initial dice
-        self.dice = self.np_random.integers(1, 7, size=5, dtype=np.int32)
+        self.dice = self._roll_all_dice()
         self.roll_counter = 0  # We're on Roll 1
 
         # Reset tracking
@@ -106,9 +121,9 @@ class YahtzeeEnv(gym.Env):
 
         Layout:
             - 0-29: Dice (5 x 6 one-hot vectors, sorted smallest to largest)
-            - 30-42: Scorecard normalized by /50 (-1 for empty, [0, 1] for filled)
+            - 30-42: Scorecard availability mask (1 = available, 0 = filled)
             - 43-45: Roll counter (3D one-hot, range [0, 1])
-            - 46: Bonus progress = (63 - upper_sum) / 63 (range [-0.33, 1])
+            - 46: Bonus progress = upper_sum / 63 (range [0, 1+])
             - 47: Turn progress = turns_completed / 13 (range [0, 1])
         """
         obs = np.zeros(48, dtype=np.float32)
@@ -118,22 +133,19 @@ class YahtzeeEnv(gym.Env):
         for i, die_value in enumerate(sorted_dice):
             obs[i * 6 + (die_value - 1)] = 1.0
 
-        # Scorecard: 13 values (indices 30-42), normalized to [-1, 1]
-        # -1 for empty, score/50 for filled categories
+        # Scorecard: 13 values (indices 30-42), binary availability mask
+        # 1.0 for available (empty), 0.0 for filled
         for i, category_action in enumerate(range(32, 45)):
             score = self.scorecard[category_action]
-            if score == -1:
-                obs[30 + i] = -1.0  # Empty category
-            else:
-                obs[30 + i] = score / 50.0  # Normalize by max score (Yahtzee = 50)
+            obs[30 + i] = 1.0 if score == -1 else 0.0
 
         # Roll counter: one-hot (indices 43-45)
         obs[43 + self.roll_counter] = 1.0
 
-        # Bonus progress: (63 - upper_sum) / 63
-        # 1.0 = no progress, 0.0 = just reached bonus, negative = exceeded threshold
+        # Bonus progress: upper_sum / 63
+        # 0.0 = no progress, 1.0 = reached bonus threshold
         upper_sum = calculate_upper_section_total(self.scorecard)
-        obs[46] = (63.0 - upper_sum) / 63.0
+        obs[46] = upper_sum / 63.0
 
         # Turn progress: turns_completed / 13
         # 0.0 = start of game, 1.0 = last turn (13/13)
@@ -200,7 +212,7 @@ class YahtzeeEnv(gym.Env):
 
             # Check if category is already filled (shouldn't happen with proper masking)
             if self.scorecard[category_action] != -1:
-                reward = self.invalid_move_penalty
+                reward = self.invalid_move_penalty / 50.0  # Normalize penalty too
                 terminated = True
                 info = self._get_info()
                 info["invalid_action"] = "category_already_filled"
@@ -230,13 +242,15 @@ class YahtzeeEnv(gym.Env):
                 terminated = True
             else:
                 # Start new turn
-                self.dice = self.np_random.integers(1, 7, size=5, dtype=np.int32)
+                self.dice = self._roll_all_dice()
                 self.roll_counter = 0
 
             info = self._get_info()
             info["scoring_roll"] = scoring_roll
             observation = self._get_observation()
 
+            # Normalize reward (max single score is 50 for yahtzee)
+            reward = reward / 50.0
             return observation, reward, terminated, truncated, info
 
         else:

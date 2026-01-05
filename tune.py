@@ -43,15 +43,14 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
 
     # Suggest other hyperparameters
     learning_rate = trial.suggest_float("learning_rate", 1e-5, 1e-3, log=True)
-    gamma = trial.suggest_float("gamma", 0.95, 1.0)
     ent_coef = trial.suggest_float("ent_coef", 1e-4, 0.1, log=True)
     gae_lambda = trial.suggest_float("gae_lambda", 0.2, 0.99)
-    invalid_move_penalty = trial.suggest_float("invalid_move_penalty", -1000.0, 0)
 
     # Network architecture hyperparameters
     features_dim = trial.suggest_categorical("features_dim", [64, 128, 256])
     net_arch_layers = trial.suggest_categorical("net_arch_layers", [2, 3])
     net_arch_dim = trial.suggest_categorical("net_arch_dim", [128, 256, 512])
+    vf_coef = trial.suggest_float("vf_coef", 0.1, 1.0, log=True)
 
     # 2. Create unique save path for this trial
     trial_save_path = f"{config['base_save_path']}/trial_{trial.number}"
@@ -63,7 +62,8 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
         f"lr={learning_rate:.6f} | "
         f"bs={batch_size} | "
         f"steps={n_steps} | "
-        f"arch={features_dim}-{net_arch_layers}x{net_arch_dim}"
+        f"arch={features_dim}-{net_arch_layers}x{net_arch_dim} | "
+        f"vf={vf_coef:.2f}"
     )
 
     # 3. Train model with suggested hyperparameters
@@ -73,10 +73,8 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
             learning_rate=learning_rate,
             batch_size=batch_size,
             n_steps=n_steps,
-            gamma=gamma,
             ent_coef=ent_coef,
             gae_lambda=gae_lambda,
-            invalid_move_penalty=invalid_move_penalty,
             n_envs=10,  # Fixed, not tuned
             wandb_project=config.get("wandb_project"),
             save_path=trial_save_path,
@@ -84,6 +82,7 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
             features_dim=features_dim,
             net_arch_layers=net_arch_layers,
             net_arch_dim=net_arch_dim,
+            vf_coef=vf_coef,
             trial=trial,  # Enable pruning
         )
     except optuna.TrialPruned:

@@ -16,7 +16,7 @@ from sb3_contrib.common.wrappers import ActionMasker
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
-from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+from stable_baselines3.common.vec_env import DummyVecEnv
 from wandb.integration.sb3 import WandbCallback
 
 import wandb
@@ -89,7 +89,9 @@ class YahtzeeMetricsCallback(BaseCallback):
                         }
                         if len(self.episode_scoring_rolls) > 0:
                             metrics["game/avg_roll_when_scoring"] = np.mean(
-                                self.episode_scoring_rolls[-1300:]  # ~100 episodes * 13 scores
+                                self.episode_scoring_rolls[
+                                    -1300:
+                                ]  # ~100 episodes * 13 scores
                             )
                         wandb.log(metrics, step=self.num_timesteps)
 
@@ -179,9 +181,15 @@ class ProfilingCallback(BaseCallback):
                     "perf/rollout_time_ms": self.rollout_time
                     * 1000
                     / self.updates_since_log,
-                    "perf/train_time_ms": self.train_time * 1000 / self.updates_since_log,
-                    "perf/overhead_time_ms": overhead_time * 1000 / self.updates_since_log,
-                    "perf/total_time_ms": self.total_time * 1000 / self.updates_since_log,
+                    "perf/train_time_ms": self.train_time
+                    * 1000
+                    / self.updates_since_log,
+                    "perf/overhead_time_ms": overhead_time
+                    * 1000
+                    / self.updates_since_log,
+                    "perf/total_time_ms": self.total_time
+                    * 1000
+                    / self.updates_since_log,
                     # Utilization percentages
                     "perf/rollout_pct": rollout_pct,
                     "perf/train_pct": train_pct,
@@ -254,7 +262,7 @@ class OptunaPruningCallback(BaseCallback):
                 action, _ = self.model.predict(
                     obs, deterministic=True, action_masks=env.action_masks()
                 )
-                obs, reward, terminated, truncated, info = env.step(int(action))
+                obs, reward, terminated, truncated, info = env.step(action)
                 done = terminated or truncated
 
             scores.append(info["total_score"])
@@ -305,11 +313,15 @@ class ScenarioEvalCallback(BaseCallback):
 
     def _get_category_probs(self) -> np.ndarray:
         """Extract category choice probabilities from the model."""
-        obs_tensor = th.as_tensor(self.scenario_obs).float().unsqueeze(0).to(self.model.device)
+        obs_tensor = (
+            th.as_tensor(self.scenario_obs).float().unsqueeze(0).to(self.model.device)
+        )
 
         with th.no_grad():
             # Use policy.get_distribution which handles action masks properly
-            distribution = self.model.policy.get_distribution(obs_tensor, action_masks=self.scenario_mask)
+            distribution = self.model.policy.get_distribution(
+                obs_tensor, action_masks=self.scenario_mask
+            )
             # For MultiDiscrete, distribution.distributions is a list of MaskableCategorical
             # Category choice is the 6th dimension (index 5), shape (1, 14)
             category_probs = distribution.distributions[5].probs[0].cpu().numpy()
@@ -325,12 +337,17 @@ class ScenarioEvalCallback(BaseCallback):
                 yahtzee_prob = float(probs[11])  # Yahtzee is category index 11
 
                 if wandb.run is not None:
-                    wandb.log({
-                        "scenario/yahtzee_dice_score_yahtzee_prob": yahtzee_prob,
-                    }, step=self.num_timesteps)
+                    wandb.log(
+                        {
+                            "scenario/yahtzee_dice_score_yahtzee_prob": yahtzee_prob,
+                        },
+                        step=self.num_timesteps,
+                    )
 
                 if self.verbose:
-                    print(f"Scenario eval @ {self.num_timesteps}: P(score yahtzee | [1,1,1,1,1]) = {yahtzee_prob:.4f}")
+                    print(
+                        f"Scenario eval @ {self.num_timesteps}: P(score yahtzee | [1,1,1,1,1]) = {yahtzee_prob:.4f}"
+                    )
             except Exception as e:
                 if self.verbose:
                     print(f"Scenario eval failed: {e}")
@@ -366,16 +383,23 @@ class RolloutYahtzeeCounter(BaseCallback):
 
         n_steps, n_envs, _ = observations.shape
         yahtzee_count = sum(
-            1 for step in range(n_steps) for env_idx in range(n_envs)
+            1
+            for step in range(n_steps)
+            for env_idx in range(n_envs)
             if self._is_yahtzee_obs(observations[step, env_idx])
         )
         total_obs = n_steps * n_envs
 
         if wandb.run is not None:
-            wandb.log({
-                "rollout/yahtzee_count": yahtzee_count,
-                "rollout/yahtzee_rate": yahtzee_count / total_obs if total_obs > 0 else 0,
-            }, step=self.num_timesteps)
+            wandb.log(
+                {
+                    "rollout/yahtzee_count": yahtzee_count,
+                    "rollout/yahtzee_rate": yahtzee_count / total_obs
+                    if total_obs > 0
+                    else 0,
+                },
+                step=self.num_timesteps,
+            )
 
         if self.verbose:
             print(f"Rollout {self.rollout_count}: {yahtzee_count}/{total_obs} yahtzees")
@@ -384,11 +408,13 @@ class RolloutYahtzeeCounter(BaseCallback):
         return True
 
 
-def make_env(seed=None, invalid_move_penalty=0.0):
+def make_env(seed=None, yahtzee_boost_prob=0.0):
     """Create and wrap the environment with action masking."""
 
     def _init():
-        env = YahtzeeEnv(invalid_move_penalty=invalid_move_penalty)
+        env = YahtzeeEnv(
+            yahtzee_boost_prob=yahtzee_boost_prob,
+        )
         env = ActionMasker(env, lambda e: e.action_masks())
         env = Monitor(env)
         if seed is not None:
@@ -407,7 +433,7 @@ def train(
     gae_lambda=0.95,
     n_steps=2048,
     n_envs=4,
-    invalid_move_penalty=0.0,
+    yahtzee_boost_prob=0.0,
     wandb_project="yahtzee-rl",
     save_path="models/ppo_yahtzee",
     seed=42,
@@ -416,6 +442,7 @@ def train(
     features_dim=128,
     net_arch_layers=2,
     net_arch_dim=256,
+    vf_coef=0.5,
     # Optuna pruning
     trial: Optional[optuna.Trial] = None,
     prune_eval_freq: int = 100_000,
@@ -433,7 +460,7 @@ def train(
         gae_lambda: GAE lambda parameter for advantage estimation
         n_steps: Number of steps to collect before update
         n_envs: Number of parallel environments
-        invalid_move_penalty: Penalty for invalid moves
+        yahtzee_boost_prob: Probability of forcing yahtzee on full dice rolls
         wandb_project: WandB project name
         save_path: Path to save the model
         seed: Random seed
@@ -458,12 +485,13 @@ def train(
                 "gae_lambda": gae_lambda,
                 "n_steps": n_steps,
                 "n_envs": n_envs,
-                "invalid_move_penalty": invalid_move_penalty,
+                "yahtzee_boost_prob": yahtzee_boost_prob,
                 "algorithm": "MaskablePPO",
                 "env": "Yahtzee",
                 "features_dim": features_dim,
                 "net_arch_layers": net_arch_layers,
                 "net_arch_dim": net_arch_dim,
+                "vf_coef": vf_coef,
             },
             sync_tensorboard=True,
         )
@@ -473,14 +501,13 @@ def train(
     # Create vectorized environment
     env = DummyVecEnv(
         [
-            make_env(seed=seed + i, invalid_move_penalty=invalid_move_penalty)
+            make_env(
+                seed=seed + i,
+                yahtzee_boost_prob=yahtzee_boost_prob,
+            )
             for i in range(n_envs)
         ]
     )
-
-    # Wrap with VecNormalize for reward normalization
-    # norm_obs=False because observations are already normalized in yahtzee_env.py
-    env = VecNormalize(env, norm_obs=False, norm_reward=True, clip_reward=10.0)
 
     # Create or load MaskablePPO model
     if load_model_path:
@@ -523,6 +550,7 @@ def train(
             tensorboard_log=f"runs/{run.id}" if run is not None else None,
             seed=seed,
             policy_kwargs=policy_kwargs,
+            vf_coef=vf_coef,
         )
 
     # Set up callbacks
@@ -538,7 +566,9 @@ def train(
     profiling_callback = ProfilingCallback(log_freq=1, verbose=1)
     scenario_callback = ScenarioEvalCallback(eval_freq=10000, verbose=1)
     rollout_counter = RolloutYahtzeeCounter(verbose=1)
-    callbacks.extend([yahtzee_callback, profiling_callback, scenario_callback, rollout_counter])
+    callbacks.extend(
+        [yahtzee_callback, profiling_callback, scenario_callback, rollout_counter]
+    )
 
     # Add Optuna pruning callback if trial is provided
     if trial is not None:
@@ -588,10 +618,10 @@ def main():
         "--n-envs", type=int, default=4, help="Number of parallel environments"
     )
     parser.add_argument(
-        "--invalid-move-penalty",
+        "--yahtzee-boost-prob",
         type=float,
-        default=-500.0,
-        help="Penalty for invalid moves",
+        default=0.5,
+        help="Probability of forcing yahtzee on full dice rolls (for debugging)",
     )
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
     parser.add_argument(
@@ -624,6 +654,12 @@ def main():
         default=256,
         help="Hidden layer dimension",
     )
+    parser.add_argument(
+        "--vf-coef",
+        type=float,
+        default=0.1,
+        help="Value function coefficient",
+    )
 
     args = parser.parse_args()
 
@@ -636,7 +672,7 @@ def main():
         gae_lambda=args.gae_lambda,
         n_steps=args.n_steps,
         n_envs=args.n_envs,
-        invalid_move_penalty=args.invalid_move_penalty,
+        yahtzee_boost_prob=args.yahtzee_boost_prob,
         wandb_project=args.project,
         save_path=args.save_path,
         seed=args.seed,
@@ -644,6 +680,7 @@ def main():
         features_dim=args.features_dim,
         net_arch_layers=args.net_arch_layers,
         net_arch_dim=args.net_arch_dim,
+        vf_coef=args.vf_coef,
     )
 
 

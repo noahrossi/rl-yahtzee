@@ -33,9 +33,9 @@ class TestYahtzeeEnvBasics:
             assert np.max(die_onehot) == 1.0
             assert np.count_nonzero(die_onehot) == 1
 
-        # Check scorecard is empty (all -1)
+        # Check scorecard is all available (all 1.0)
         scorecard_section = obs[30:43]
-        assert np.all(scorecard_section == -1.0)
+        assert np.all(scorecard_section == 1.0)
 
         # Check roll counter (should be on Roll 1)
         roll_section = obs[43:46]
@@ -135,8 +135,8 @@ class TestScoringActions:
         action = np.array([0, 0, 0, 0, 0, 0])  # Dice decisions ignored, category 0
         obs, reward, terminated, truncated, info = env.step(action)
 
-        # Should get 3 points (three 1s)
-        assert reward == 3.0
+        # Should get 3 points (three 1s), reward normalized by /50
+        assert reward == 3.0 / 50.0
         assert info["scorecard"][32] == 3
         assert info["turns_completed"] == 1
 
@@ -206,10 +206,10 @@ class TestScoringActions:
             obs, reward, terminated, truncated, info = env.step(action)
 
             # Bonus should be added when we cross the threshold
-            if not bonus_received and reward > 30:  # Reward includes bonus
+            if not bonus_received and reward > 30 / 50.0:  # Reward includes bonus (normalized)
                 bonus_received = True
-                # The last score (Sixes: 24) + bonus (35) = 59
-                assert reward == 59.0
+                # The last score (Sixes: 24) + bonus (35) = 59, normalized by /50
+                assert reward == 59.0 / 50.0
                 assert info["upper_bonus_earned"]
 
         assert bonus_received
@@ -291,10 +291,10 @@ class TestObservationSpace:
 
         obs = env._get_observation()
 
-        # Scorecard is at indices 30-42, normalized by /50
-        assert obs[30] == 0.1  # 5/50 = 0.1
-        assert obs[31] == 0.2  # 10/50 = 0.2
-        assert obs[32] == -1.0  # Empty category
+        # Scorecard is at indices 30-42, binary availability mask
+        assert obs[30] == 0.0  # Filled
+        assert obs[31] == 0.0  # Filled
+        assert obs[32] == 1.0  # Available (empty)
 
     def test_roll_counter_encoding(self):
         env = YahtzeeEnv()
@@ -324,31 +324,31 @@ class TestObservationSpace:
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Initially no upper section scores, bonus progress = (63-0)/63 = 1.0
+        # Initially no upper section scores, bonus progress = 0/63 = 0.0
         obs = env._get_observation()
-        assert obs[46] == 1.0
+        assert obs[46] == 0.0
 
         # Add some upper section scores
         env.scorecard[32] = 3  # Aces: 3
         env.scorecard[33] = 6  # Twos: 6
-        # Upper sum = 9, bonus progress = (63-9)/63 ≈ 0.857
+        # Upper sum = 9, bonus progress = 9/63 ≈ 0.143
         obs = env._get_observation()
-        assert np.isclose(obs[46], (63 - 9) / 63)
+        assert np.isclose(obs[46], 9 / 63)
 
         # Fill upper section to exactly 63
         env.scorecard[34] = 9  # Threes: 9
         env.scorecard[35] = 12  # Fours: 12
         env.scorecard[36] = 15  # Fives: 15
         env.scorecard[37] = 18  # Sixes: 18
-        # Upper sum = 3+6+9+12+15+18 = 63, bonus progress = 0.0
+        # Upper sum = 3+6+9+12+15+18 = 63, bonus progress = 1.0
         obs = env._get_observation()
-        assert np.isclose(obs[46], 0.0)
+        assert np.isclose(obs[46], 1.0)
 
-        # Exceed threshold (upper sum = 84)
+        # Exceed threshold (upper sum = 69)
         env.scorecard[37] = 24  # Sixes: 24 (4 sixes)
-        # Upper sum = 3+6+9+12+15+24 = 69, bonus progress = (63-69)/63 ≈ -0.095
+        # Upper sum = 3+6+9+12+15+24 = 69, bonus progress = 69/63 ≈ 1.095
         obs = env._get_observation()
-        assert np.isclose(obs[46], (63 - 69) / 63)
+        assert np.isclose(obs[46], 69 / 63)
 
     def test_turn_progress_encoding(self):
         env = YahtzeeEnv()
@@ -485,8 +485,8 @@ class TestEarlyScoring:
         action = np.array([1, 1, 1, 1, 1, 0])  # Keep all dice + category 0
         obs, reward, terminated, truncated, info = env.step(action)
 
-        # Should get 3 points (three 1s)
-        assert reward == 3.0
+        # Should get 3 points (three 1s), reward normalized by /50
+        assert reward == 3.0 / 50.0
         assert info["scorecard"][32] == 3
         assert info["scoring_roll"] == 1  # Scored on roll 1
         assert info["turns_completed"] == 1
@@ -515,8 +515,8 @@ class TestEarlyScoring:
         action = np.array([1, 1, 1, 1, 1, 1])  # Keep all dice + category 1
         obs, reward, terminated, truncated, info = env.step(action)
 
-        # Should get 8 points (four 2s)
-        assert reward == 8.0
+        # Should get 8 points (four 2s), reward normalized by /50
+        assert reward == 8.0 / 50.0
         assert info["scorecard"][33] == 8
         assert info["scoring_roll"] == 2  # Scored on roll 2
         assert info["turns_completed"] == 1
@@ -575,8 +575,8 @@ class TestEarlyScoring:
 
         obs, reward, terminated, truncated, info = env.step(action)
 
-        # Should have scored something (dice were rerolled then scored)
-        assert reward >= 3.0  # At minimum, kept 1+2 = 3
+        # Should have scored something (dice were rerolled then scored), normalized by /50
+        assert reward >= 3.0 / 50.0  # At minimum, kept 1+2 = 3
         assert info["scorecard"][44] is not None  # Chance is filled
         assert info["scoring_roll"] == 1
 
