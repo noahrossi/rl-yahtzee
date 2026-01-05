@@ -10,7 +10,7 @@ Features:
 """
 
 # Standard library
-from typing import Dict, List, Tuple, Optional
+from typing import Optional
 from pathlib import Path
 
 # Third-party
@@ -127,7 +127,7 @@ def get_action_probabilities(
     model: MaskablePPO,
     obs: np.ndarray,
     action_masks: np.ndarray
-) -> Tuple[Dict, np.ndarray]:
+) -> tuple[dict, np.ndarray]:
     """
     Extract action probabilities from policy network for MultiDiscrete action space.
 
@@ -220,8 +220,8 @@ def get_value_estimate(
 # =============================================================================
 
 def build_observation_from_widgets(
-    dice_values: List[int],
-    scorecard: Dict[int, int],
+    dice_values: list[int],
+    scorecard: dict[int, int],
     roll_counter: int,
     turns_completed: int
 ) -> np.ndarray:
@@ -255,7 +255,7 @@ def build_observation_from_widgets(
 
 
 def build_action_masks_from_widgets(
-    scorecard: Dict[int, int],
+    scorecard: dict[int, int],
     roll_counter: int
 ) -> np.ndarray:
     """
@@ -448,7 +448,7 @@ def render_manual_mode():
 # SIMULATION MODE
 # =============================================================================
 
-def initialize_simulation() -> Tuple[YahtzeeEnv, np.ndarray, Dict]:
+def initialize_simulation() -> tuple[YahtzeeEnv, np.ndarray, dict]:
     """Create environment and reset for new game."""
     env = YahtzeeEnv()
     obs, info = env.reset()
@@ -459,7 +459,7 @@ def step_simulation(
     env: YahtzeeEnv,
     model: MaskablePPO,
     deterministic: bool = True
-) -> Tuple[np.ndarray, int, float, bool, Dict]:
+) -> tuple[np.ndarray, int, float, bool, dict]:
     """
     Take one step in simulation using model's policy.
     Returns (obs, action, reward, done, info).
@@ -570,7 +570,7 @@ def render_action_probabilities(
     probs_dict: Dict,
     action_masks: np.ndarray,
     recommended_action: np.ndarray,
-    dice: List[int]
+    dice: list[int]
 ):
     """
     Display action probabilities for MultiDiscrete action space.
@@ -757,7 +757,7 @@ def render_value_estimate(value: float):
 
 
 def render_scorecard_table(
-    scorecard: Dict[int, int],
+    scorecard: dict[int, int],
     upper_bonus_earned: bool = False
 ):
     """Render scorecard as Streamlit table."""
@@ -800,7 +800,7 @@ def render_scorecard_table(
     st.dataframe(rows, use_container_width=True, hide_index=True)
 
 
-def render_dice(dice: List[int]):
+def render_dice(dice: list[int]):
     """Display dice visually."""
     st.subheader("Current Dice")
 

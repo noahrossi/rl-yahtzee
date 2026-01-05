@@ -6,7 +6,7 @@ import argparse
 import json
 import traceback
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import optuna
 from optuna.pruners import MedianPruner
@@ -22,7 +22,7 @@ from rl_yahtzee.train import train
 console = Console()
 
 
-def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
+def objective(trial: optuna.Trial, config: dict[str, Any]) -> float:
     """
     Optuna objective function for hyperparameter optimization.
 
@@ -127,7 +127,7 @@ def objective(trial: optuna.Trial, config: Dict[str, Any]) -> float:
         return -1000.0
 
 
-def save_study_results(study: optuna.Study, config: Dict[str, Any]):
+def save_study_results(study: optuna.Study, config: dict[str, Any]):
     """Save study results to files."""
     results_dir = Path(config["results_dir"])
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -192,7 +192,7 @@ def print_study_summary(study: optuna.Study):
     console.print(params_table)
 
 
-def create_visualizations(study: optuna.Study, config: Dict[str, Any]):
+def create_visualizations(study: optuna.Study, config: dict[str, Any]):
     """Generate and save Optuna visualization plots."""
     import optuna.visualization as vis
 
@@ -232,7 +232,7 @@ def create_visualizations(study: optuna.Study, config: Dict[str, Any]):
     console.print(f"[green]Visualizations saved to {plots_dir}[/green]")
 
 
-def run_tuning(config: Dict[str, Any]):
+def run_tuning(config: dict[str, Any]):
     """Run the hyperparameter tuning study."""
     console.print(
         Panel(

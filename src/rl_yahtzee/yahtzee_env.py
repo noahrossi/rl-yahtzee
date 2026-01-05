@@ -5,7 +5,7 @@ Gymnasium environment for Yahtzee.
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
-from typing import Dict, Tuple, Any, List, Optional
+from typing import Any, Optional
 
 from rl_yahtzee.constants import (
     NUM_DICE,
@@ -80,7 +80,7 @@ class YahtzeeEnv(gym.Env):
 
         # Game state
         self.dice: np.ndarray = np.zeros(NUM_DICE, dtype=np.int32)
-        self.scorecard: Dict[int, int] = {}  # Maps category action (32-44) to score
+        self.scorecard: dict[int, int] = {}  # Maps category action (32-44) to score
         self.roll_counter: int = 0  # 0 = Roll 1, 1 = Roll 2, 2 = Roll 3
         self.upper_bonus_earned: bool = False
         self.total_score: int = 0
@@ -108,8 +108,8 @@ class YahtzeeEnv(gym.Env):
             return self.np_random.integers(1, DICE_FACES + 1, size=NUM_DICE, dtype=np.int32)
 
     def reset(
-        self, seed: Optional[int] = None, options: Optional[Dict] = None
-    ) -> Tuple[np.ndarray, Dict]:
+        self, seed: Optional[int] = None, options: Optional[dict] = None
+    ) -> tuple[np.ndarray, dict]:
         """Reset the environment to start a new game."""
         super().reset(seed=seed)
 
@@ -172,7 +172,7 @@ class YahtzeeEnv(gym.Env):
 
         return obs
 
-    def _get_info(self) -> Dict:
+    def _get_info(self) -> dict:
         """Get additional info dict."""
         return {
             "dice": self.dice.copy(),
@@ -187,7 +187,7 @@ class YahtzeeEnv(gym.Env):
         """Check if all categories have been filled."""
         return all(score != -1 for score in self.scorecard.values())
 
-    def step(self, action: np.ndarray) -> Tuple[np.ndarray, float, bool, bool, Dict]:
+    def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict]:
         """
         Execute one step in the environment.
 

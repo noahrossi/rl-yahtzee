@@ -2,7 +2,6 @@
 Yahtzee game engine with pure Python logic for scoring and state management.
 """
 
-from typing import List, Dict
 from collections import Counter
 
 import numpy as np
@@ -38,12 +37,12 @@ UPPER_SECTION_INDICES = list(range(CATEGORY_ACTION_START, CATEGORY_ACTION_START 
 UPPER_SECTION_BONUS = UPPER_SECTION_BONUS_POINTS
 
 
-def score_upper_section(dice: List[int], number: int) -> int:
+def score_upper_section(dice: list[int], number: int) -> int:
     """Score for upper section (Aces through Sixes)."""
     return sum(d for d in dice if d == number)
 
 
-def score_three_of_a_kind(dice: List[int]) -> int:
+def score_three_of_a_kind(dice: list[int]) -> int:
     """Score three of a kind: sum of all dice if at least 3 match."""
     counts = Counter(dice)
     if any(count >= 3 for count in counts.values()):
@@ -51,7 +50,7 @@ def score_three_of_a_kind(dice: List[int]) -> int:
     return 0
 
 
-def score_four_of_a_kind(dice: List[int]) -> int:
+def score_four_of_a_kind(dice: list[int]) -> int:
     """Score four of a kind: sum of all dice if at least 4 match."""
     counts = Counter(dice)
     if any(count >= 4 for count in counts.values()):
@@ -59,7 +58,7 @@ def score_four_of_a_kind(dice: List[int]) -> int:
     return 0
 
 
-def score_full_house(dice: List[int]) -> int:
+def score_full_house(dice: list[int]) -> int:
     """Score full house: 25 points if 3 of one number and 2 of another."""
     counts = Counter(dice)
     counts_sorted = sorted(counts.values())
@@ -68,7 +67,7 @@ def score_full_house(dice: List[int]) -> int:
     return 0
 
 
-def score_small_straight(dice: List[int]) -> int:
+def score_small_straight(dice: list[int]) -> int:
     """Score small straight: 30 points if there's a sequence of 4."""
     unique_dice = set(dice)
     # Check for sequences: 1-2-3-4, 2-3-4-5, 3-4-5-6
@@ -82,7 +81,7 @@ def score_small_straight(dice: List[int]) -> int:
     return 0
 
 
-def score_large_straight(dice: List[int]) -> int:
+def score_large_straight(dice: list[int]) -> int:
     """Score large straight: 40 points if there's a sequence of 5."""
     unique_dice = set(dice)
     # Check for sequences: 1-2-3-4-5, 2-3-4-5-6
@@ -95,19 +94,19 @@ def score_large_straight(dice: List[int]) -> int:
     return 0
 
 
-def score_yahtzee(dice: List[int]) -> int:
+def score_yahtzee(dice: list[int]) -> int:
     """Score yahtzee: 50 points if all 5 dice match."""
     if len(set(dice)) == 1:
         return 50
     return 0
 
 
-def score_chance(dice: List[int]) -> int:
+def score_chance(dice: list[int]) -> int:
     """Score chance: sum of all dice."""
     return sum(dice)
 
 
-def calculate_score(dice: List[int], category_action: int) -> int:
+def calculate_score(dice: list[int], category_action: int) -> int:
     """
     Calculate the score for a given dice roll and category.
 
@@ -148,7 +147,7 @@ def calculate_score(dice: List[int], category_action: int) -> int:
         raise ValueError(f"Invalid category action: {category_action}")
 
 
-def decode_keep_action_sorted(action: int, dice: List[int]) -> List[bool]:
+def decode_keep_action_sorted(action: int, dice: list[int]) -> list[bool]:
     """
     Decode a keep/re-roll action (0-31) based on SORTED dice positions.
 
@@ -185,7 +184,7 @@ def decode_keep_action_sorted(action: int, dice: List[int]) -> List[bool]:
     return original_keep_mask
 
 
-def calculate_upper_section_total(scorecard: Dict[int, int]) -> int:
+def calculate_upper_section_total(scorecard: dict[int, int]) -> int:
     """Calculate the total score for the upper section."""
     total = 0
     for idx in UPPER_SECTION_INDICES:
@@ -194,18 +193,18 @@ def calculate_upper_section_total(scorecard: Dict[int, int]) -> int:
     return total
 
 
-def check_upper_section_bonus(scorecard: Dict[int, int]) -> bool:
+def check_upper_section_bonus(scorecard: dict[int, int]) -> bool:
     """Check if the upper section bonus has been earned."""
     total = calculate_upper_section_total(scorecard)
     return total >= UPPER_SECTION_BONUS_THRESHOLD
 
 
-def format_dice(dice: List[int]) -> str:
+def format_dice(dice: list[int]) -> str:
     """Format dice for display."""
     return str(dice)
 
 
-def format_scorecard(scorecard: Dict[int, int]) -> str:
+def format_scorecard(scorecard: dict[int, int]) -> str:
     """Format scorecard as a readable table."""
     lines = []
     lines.append("=" * 40)
@@ -247,7 +246,7 @@ def format_scorecard(scorecard: Dict[int, int]) -> str:
     return "\n".join(lines)
 
 
-def decode_multidiscrete_action(action, dice: List[int]):
+def decode_multidiscrete_action(action, dice: list[int]):
     """
     Decode MultiDiscrete action into keep/reroll decisions and category choice.
 
@@ -291,7 +290,7 @@ def get_category_name(category_choice: int) -> str:
     return CATEGORIES[category_action]
 
 
-def format_multidiscrete_action(action, dice: List[int], roll_counter: int) -> str:
+def format_multidiscrete_action(action, dice: list[int], roll_counter: int) -> str:
     """
     Format a human-readable description of a MultiDiscrete action.
 
