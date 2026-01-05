@@ -273,6 +273,39 @@ uv run train --timesteps 2000000 \
 
 ## Implementation Notes
 
+### Dual-Head Architecture
+
+```
+                            ┌─────────────────────────────────────────────────┐
+                            │              Observation (48 dims)              │
+                            │  [dice one-hot | scorecard | roll | progress]   │
+                            └─────────────────────┬───────────────────────────┘
+                                                  │
+                                                  ▼
+                            ┌─────────────────────────────────────────────────┐
+                            │           Shared Feature Extractor              │
+                            │              (128 → 256 → 256 → 256)            │
+                            └─────────────────────┬───────────────────────────┘
+                                                  │
+                      ┌───────────────────────────┼───────────────────────────┐
+                      │                           │                           │
+                      ▼                           ▼                           ▼
+        ┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────────────────────┐
+        │       Dice Head         │ │     Category Head       │ │       Value Head        │
+        │  (10 outputs: 5×2)      │ │    (13 outputs)         │ │       (1 output)        │
+        └────────────┬────────────┘ └────────────┬────────────┘ └─────────────────────────┘
+                     │                           │
+                     ▼                           ▼
+        ┌─────────────────────────┐ ┌─────────────────────────┐
+        │    Rolls 1-2: ACTIVE    │ │    Roll 3: ACTIVE       │
+        │    Roll 3: masked       │ │    Rolls 1-2: masked    │
+        └─────────────────────────┘ └─────────────────────────┘
+                     │                           │
+                     ▼                           ▼
+              Keep/Reroll               Score in Category
+              each die                     (0-12)
+```
+
 ### Design Decisions
 
 1. **Dual-Head Policy**: Separate neural network heads for dice decisions and category selection, with phase-based masking to ensure clean gradient flow
