@@ -9,8 +9,6 @@ from typing import Dict, Tuple, Any, List, Optional
 
 from rl_yahtzee.yahtzee_engine import (
     calculate_score,
-    decode_keep_action,
-    decode_keep_action_sorted,
     check_upper_section_bonus,
     calculate_upper_section_total,
     UPPER_SECTION_BONUS,

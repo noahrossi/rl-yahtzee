@@ -138,22 +138,6 @@ def calculate_score(dice: List[int], category_action: int) -> int:
         raise ValueError(f"Invalid category action: {category_action}")
 
 
-def decode_keep_action(action: int) -> List[bool]:
-    """
-    Decode a keep/re-roll action (0-31) into a list of 5 booleans.
-
-    DEPRECATED: This is the old position-based decoder.
-    Use decode_keep_action_sorted() instead for sorted-dice based actions.
-
-    Args:
-        action: Integer from 0-31
-
-    Returns:
-        List of 5 booleans where True means keep, False means re-roll
-    """
-    return [(action >> i) & 1 == 1 for i in range(5)]
-
-
 def decode_keep_action_sorted(action: int, dice: List[int]) -> List[bool]:
     """
     Decode a keep/re-roll action (0-31) based on SORTED dice positions.
@@ -251,46 +235,6 @@ def format_scorecard(scorecard: Dict[int, int]) -> str:
     lines.append("=" * 40)
     lines.append(f"  {'TOTAL SCORE':20s} {total_score:>5d}")
     lines.append("=" * 40)
-
-    return "\n".join(lines)
-
-
-def format_yahtzee_step(
-    roll_num: int,
-    dice: List[int],
-    action: int,
-    scorecard: Dict[int, int],
-    kept_dice: List[bool] = None,
-) -> str:
-    """
-    Format a single step for human-readable logging.
-
-    DEPRECATED: This function is for the old Discrete(45) action space.
-    Use format_multidiscrete_action() for the new MultiDiscrete action space.
-
-    Args:
-        roll_num: Current roll number (1, 2, or 3)
-        dice: Current dice values
-        action: Action taken
-        scorecard: Current scorecard state
-        kept_dice: Boolean list of which dice were kept (for re-roll actions)
-
-    Returns:
-        Formatted string describing the step
-    """
-    lines = []
-    lines.append(f"\nRoll {roll_num}/3 | Dice: {format_dice(dice)}")
-
-    if action >= 32:  # Scoring action
-        category = CATEGORIES[action]
-        score = calculate_score(dice, action)
-        lines.append(f"Action: Score in '{category}' ({score} points)")
-    else:  # Keep/re-roll action
-        kept = decode_keep_action(action)
-        kept_values = [dice[i] for i in range(5) if kept[i]]
-        rerolled_indices = [i for i in range(5) if not kept[i]]
-        rerolled_values = [dice[i] for i in rerolled_indices]
-        lines.append(f"Action: Kept {kept_values}, Re-rolled {rerolled_values}")
 
     return "\n".join(lines)
 

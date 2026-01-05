@@ -13,7 +13,6 @@ from rl_yahtzee.yahtzee_engine import (
     score_yahtzee,
     score_chance,
     calculate_score,
-    decode_keep_action,
     calculate_upper_section_total,
     check_upper_section_bonus,
 )
@@ -144,28 +143,6 @@ class TestCalculateScore:
         assert calculate_score(dice, 42) == 0   # Large Straight
         assert calculate_score(dice, 43) == 0   # Yahtzee
         assert calculate_score(dice, 44) == 13  # Chance
-
-
-class TestDecodeKeepAction:
-    """Test decoding keep/re-roll actions."""
-
-    def test_decode_all_reroll(self):
-        # Action 0 = 0b00000 = re-roll all
-        assert decode_keep_action(0) == [False, False, False, False, False]
-
-    def test_decode_all_keep(self):
-        # Action 31 = 0b11111 = keep all
-        assert decode_keep_action(31) == [True, True, True, True, True]
-
-    def test_decode_partial(self):
-        # Action 1 = 0b00001 = keep first die only
-        assert decode_keep_action(1) == [True, False, False, False, False]
-
-        # Action 10 = 0b01010 = keep 2nd and 4th die
-        assert decode_keep_action(10) == [False, True, False, True, False]
-
-        # Action 21 = 0b10101 = keep 1st, 3rd, and 5th die
-        assert decode_keep_action(21) == [True, False, True, False, True]
 
 
 class TestUpperSectionBonus:
