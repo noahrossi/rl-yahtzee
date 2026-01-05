@@ -33,10 +33,13 @@ pip install -e .
 rl-yahtzee/
 ├── src/
 │   └── rl_yahtzee/               # Main package
+│       ├── constants.py          # Centralized constants (dimensions, indices)
 │       ├── yahtzee_engine.py     # Game logic and scoring
 │       ├── yahtzee_env.py        # Gymnasium environment
+│       ├── feature_extractor.py  # Custom feature extractor for policy network
 │       ├── dual_head_policy.py   # Custom MaskableActorCriticPolicy with separate action heads
 │       ├── dual_head_distribution.py # Custom distribution excluding masked dimensions from loss
+│       ├── callbacks.py          # Training callbacks (metrics, profiling, pruning)
 │       ├── train.py              # Training script (train)
 │       ├── eval.py               # Evaluation script (eval)
 │       ├── tune.py               # Optuna hyperparameter tuning (tune)
@@ -130,10 +133,11 @@ The visualizer provides:
 - Track total score and completion
 
 **Model Inspection**:
-- **Action Probabilities**: Interactive bar chart showing top 10 actions with percentages
+- **Dice Probabilities** (Rolls 1-2): Stacked bar chart showing keep/reroll probabilities for each die
+- **Category Probabilities** (Roll 3): Bar chart showing scoring category selection probabilities
 - **Value Estimates**: Expected state value from the value network
 - **Recommended Actions**: Highlighted best action based on policy
-- **Scorecard Visualization**: Beautiful table with upper/lower sections and bonus tracking
+- **Scorecard Visualization**: Table with upper/lower sections and bonus tracking
 - **Dice Display**: Visual representation using dice emoji (⚀⚁⚂⚃⚄⚅)
 
 The visualizer is perfect for:
