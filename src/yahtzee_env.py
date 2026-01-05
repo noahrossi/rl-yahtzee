@@ -20,19 +20,19 @@ from src.yahtzee_engine import (
 
 class YahtzeeEnv(gym.Env):
     """
-    Gymnasium environment for Yahtzee.
+    Gymnasium environment for Yahtzee with dual-head action space.
 
-    Action Space: MultiDiscrete([2, 2, 2, 2, 2, 14])
+    Action Space: MultiDiscrete([2, 2, 2, 2, 2, 13])
         - Dimensions 0-4: Binary keep/reroll for each sorted die (0=reroll, 1=keep)
-        - Dimension 5: Category selection (0-12 = score in category, 13 = continue rolling)
-        - On Rolls 1-2: Dice decisions + category/continue active. Agent can score early.
-        - On Roll 3: Only category 0-12 active (must score, continue is masked)
+        - Dimension 5: Category selection (0-12 = score in category)
+        - On Rolls 1-2: Only dice decisions active (categories masked)
+        - On Roll 3: Only category selection active (dice decisions masked)
 
     Observation Space: Box(48,) - all dimensions normalized to [-1, 1] or [0, 1]
         - 0-29: Dice (5 x 6 one-hot vectors, sorted smallest to largest)
-        - 30-42: Scorecard normalized by /50 (-1 for empty, [0, 1] for filled)
+        - 30-42: Scorecard availability mask (1 = available, 0 = filled)
         - 43-45: Roll counter (3-dimensional one-hot, range [0, 1])
-        - 46: Bonus progress = (63 - upper_sum) / 63 (range [-0.33, 1])
+        - 46: Bonus progress = upper_sum / 63 (range [0, 1+])
         - 47: Turn progress = turns_completed / 13 (range [0, 1])
     """
 
@@ -46,9 +46,10 @@ class YahtzeeEnv(gym.Env):
     ):
         super().__init__()
 
-        # Action space: MultiDiscrete with 5 binary dice decisions + 14 category choices
-        # Categories 0-12 = score in that category, 13 = continue rolling
-        self.action_space = spaces.MultiDiscrete([2, 2, 2, 2, 2, 14])
+        # Action space: MultiDiscrete with 5 binary dice decisions + 13 category choices
+        # Rolls 1-2: Only dice decisions used (categories masked)
+        # Roll 3: Only category selection used (dice masked)
+        self.action_space = spaces.MultiDiscrete([2, 2, 2, 2, 2, 13])
 
         # Observation space: 48 dimensions, normalized to [-1, 1] or [0, 1]
         self.observation_space = spaces.Box(
@@ -172,10 +173,14 @@ class YahtzeeEnv(gym.Env):
         """
         Execute one step in the environment.
 
+        Dual-head action space:
+        - Rolls 1-2: Only dice decisions (action[0:5]) are used, auto-advance roll
+        - Roll 3: Only category choice (action[5]) is used, dice decisions ignored
+
         Args:
-            action: np.array of shape (6,) for MultiDiscrete([2,2,2,2,2,14])
-                action[0:5]: dice decisions (0=reroll, 1=keep)
-                action[5]: category choice (0-12 = score in category, 13 = continue rolling)
+            action: np.array of shape (6,) for MultiDiscrete([2,2,2,2,2,13])
+                action[0:5]: dice decisions (0=reroll, 1=keep) - used on Rolls 1-2
+                action[5]: category choice (0-12) - used on Roll 3
 
         Returns:
             observation, reward, terminated, truncated, info
@@ -185,12 +190,10 @@ class YahtzeeEnv(gym.Env):
         reward = 0.0
         info = {}
 
-        # Decode the action
-        dice_decisions = action[0:5]  # Binary array
-        category_choice = int(action[5])  # Integer 0-13
-
-        # Rolls 1-2: Process dice rerolls first
         if self.roll_counter < 2:
+            # Rolls 1-2: Process dice decisions, then auto-advance roll
+            dice_decisions = action[0:5]
+
             # Sort dice to map decisions to correct positions
             sorted_indices = np.argsort(self.dice)
 
@@ -200,27 +203,29 @@ class YahtzeeEnv(gym.Env):
                     original_pos = sorted_indices[sorted_pos]
                     self.dice[original_pos] = self.np_random.integers(1, 7)
 
-        # Determine if we should score
-        # Score if: Roll 3 (must score) OR Rolls 1-2 with category < 13 (early scoring)
-        should_score = self.roll_counter == 2 or category_choice < 13
+            # Auto-advance to next roll
+            self.roll_counter += 1
+            reward = 0.0
 
-        if should_score:
-            # Dice decisions are ignored on Roll 3 (already processed above for Rolls 1-2)
+            info = self._get_info()
+            observation = self._get_observation()
+            return observation, reward, terminated, truncated, info
+
+        else:
+            # Roll 3: Process category selection (dice decisions ignored)
+            category_choice = int(action[5])
 
             # Map category_choice to action index (0 → 32, 1 → 33, ..., 12 → 44)
             category_action = 32 + category_choice
 
             # Check if category is already filled (shouldn't happen with proper masking)
             if self.scorecard[category_action] != -1:
-                reward = self.invalid_move_penalty / 50.0  # Normalize penalty too
+                reward = self.invalid_move_penalty / 50.0
                 terminated = True
                 info = self._get_info()
                 info["invalid_action"] = "category_already_filled"
                 self.invalid_move_count += 1
                 return self._get_observation(), reward, terminated, truncated, info
-
-            # Capture roll number before reset (1-indexed for humans)
-            scoring_roll = self.roll_counter + 1
 
             # Score the category
             score = calculate_score(self.dice.tolist(), category_action)
@@ -246,59 +251,39 @@ class YahtzeeEnv(gym.Env):
                 self.roll_counter = 0
 
             info = self._get_info()
-            info["scoring_roll"] = scoring_roll
+            info["scoring_roll"] = 3  # Always score on Roll 3
             observation = self._get_observation()
 
             # Normalize reward (max single score is 50 for yahtzee)
             reward = reward / 50.0
             return observation, reward, terminated, truncated, info
 
-        else:
-            # Continue rolling (category_choice == 13 on Rolls 1-2)
-            self.roll_counter += 1
-            reward = 0.0
-
-        info = self._get_info()
-        observation = self._get_observation()
-
-        return observation, reward, terminated, truncated, info
-
     def action_masks(self) -> np.ndarray:
         """
         Return flattened action mask for MultiDiscrete space.
 
-        Shape: (24,) = sum([2,2,2,2,2,14])
+        Shape: (23,) = sum([2,2,2,2,2,13])
         Layout:
             - Indices 0-9: Dice decisions (2 options per die × 5 dice)
             - Indices 10-22: Category selection (13 scoring categories)
-            - Index 23: Continue rolling action
 
-        Dynamic masking strategy:
-            - Rolls 1-2: Enable dice decisions, unfilled categories, and continue
-            - Roll 3: Mask dice decisions, enable unfilled categories, mask continue
+        Dual-head masking strategy:
+            - Rolls 1-2: Enable dice decisions (0-9), mask ALL categories (10-22)
+            - Roll 3: Mask ALL dice decisions (0-9), enable unfilled categories (10-22)
 
         Returns:
-            np.ndarray of shape (24,) with True for valid actions, False for invalid
+            np.ndarray of shape (23,) with True for valid actions, False for invalid
         """
         # Initialize all masks to False
-        mask = np.zeros(24, dtype=np.bool_)
+        mask = np.zeros(23, dtype=np.bool_)
 
-        if self.roll_counter < 2:  # Rolls 1-2: can reroll or score early
+        if self.roll_counter < 2:  # Rolls 1-2: dice decisions only
             # Enable all dice decisions (indices 0-9)
             mask[0:10] = True
+            # Categories are masked (indices 10-22 stay False)
 
-            # Enable unfilled scoring categories (indices 10-22)
-            for i, category_action in enumerate(range(32, 45)):
-                if self.scorecard[category_action] == -1:  # Empty
-                    mask[10 + i] = True
-
-            # Enable continue action (index 23)
-            mask[23] = True
-
-        else:  # Roll 3: must score
-            # All dice decisions masked (indices 0-9)
-            # Continue action masked (index 23)
-
+        else:  # Roll 3: category selection only
+            # Dice decisions are masked (indices 0-9 stay False)
             # Enable unfilled scoring categories (indices 10-22)
             for i, category_action in enumerate(range(32, 45)):
                 if self.scorecard[category_action] == -1:  # Empty

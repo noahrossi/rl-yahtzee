@@ -20,6 +20,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from wandb.integration.sb3 import WandbCallback
 
 import wandb
+from src.dual_head_policy import DualHeadMaskablePolicy
 from src.yahtzee_env import YahtzeeEnv
 
 
@@ -273,8 +274,10 @@ class OptunaPruningCallback(BaseCallback):
 class ScenarioEvalCallback(BaseCallback):
     """
     Callback to evaluate model on specific game scenarios and log action probabilities.
-    Currently evaluates: dice=[1,1,1,1,1], roll=1, empty scorecard.
+    Evaluates: dice=[1,1,1,1,1], roll=3, empty scorecard.
     Logs probability of scoring yahtzee to WandB.
+
+    Note: In dual-head mode, category selection only happens on Roll 3.
     """
 
     def __init__(self, eval_freq: int = 10000, verbose: int = 0):
@@ -285,21 +288,21 @@ class ScenarioEvalCallback(BaseCallback):
         self.scenario_mask = self._build_scenario_mask()
 
     def _build_scenario_obs(self) -> np.ndarray:
-        """Build observation for dice=[1,1,1,1,1], roll=1, empty scorecard."""
+        """Build observation for dice=[1,1,1,1,1], roll=3, empty scorecard."""
         obs = np.zeros(48, dtype=np.float32)
 
         # Dice [1,1,1,1,1] sorted one-hot: all 5 dice are 1s
         for i in range(5):
             obs[i * 6 + 0] = 1.0  # die value 1 → offset 0
 
-        # Scorecard: all empty (-1)
-        obs[30:43] = -1.0
+        # Scorecard: all available (1.0)
+        obs[30:43] = 1.0
 
-        # Roll counter: roll 1 → index 43
-        obs[43] = 1.0
+        # Roll counter: roll 3 → index 45
+        obs[45] = 1.0
 
-        # Bonus progress: (63 - 0) / 63 = 1.0
-        obs[46] = 1.0
+        # Bonus progress: 0/63 = 0.0
+        obs[46] = 0.0
 
         # Turn progress: 0/13 = 0.0
         obs[47] = 0.0
@@ -307,8 +310,11 @@ class ScenarioEvalCallback(BaseCallback):
         return obs
 
     def _build_scenario_mask(self) -> np.ndarray:
-        """Build action mask for roll 1 with empty scorecard (all actions valid)."""
-        mask = np.ones(24, dtype=np.bool_)
+        """Build action mask for roll 3 with empty scorecard (all categories valid)."""
+        # Shape: (23,) = sum([2,2,2,2,2,13])
+        # Roll 3: dice masked (0-9), categories enabled (10-22)
+        mask = np.zeros(23, dtype=np.bool_)
+        mask[10:23] = True  # All 13 categories available
         return mask
 
     def _get_category_probs(self) -> np.ndarray:
@@ -323,7 +329,7 @@ class ScenarioEvalCallback(BaseCallback):
                 obs_tensor, action_masks=self.scenario_mask
             )
             # For MultiDiscrete, distribution.distributions is a list of MaskableCategorical
-            # Category choice is the 6th dimension (index 5), shape (1, 14)
+            # Category choice is the 6th dimension (index 5), shape (1, 13)
             category_probs = distribution.distributions[5].probs[0].cpu().numpy()
 
         return category_probs
@@ -524,7 +530,7 @@ def train(
             "Model loaded successfully. Continuing training with updated hyperparameters."
         )
     else:
-        print("Creating new MaskablePPO model...")
+        print("Creating new MaskablePPO model with DualHeadMaskablePolicy...")
 
         net_arch = [net_arch_dim] * net_arch_layers
         policy_kwargs = dict(
@@ -538,7 +544,7 @@ def train(
         )
 
         model = MaskablePPO(
-            "MlpPolicy",
+            DualHeadMaskablePolicy,
             env,
             learning_rate=learning_rate,
             n_steps=n_steps,
@@ -620,7 +626,7 @@ def main():
     parser.add_argument(
         "--yahtzee-boost-prob",
         type=float,
-        default=0.5,
+        default=0.0,
         help="Probability of forcing yahtzee on full dice rolls (for debugging)",
     )
     parser.add_argument("--seed", type=int, default=42, help="Random seed")

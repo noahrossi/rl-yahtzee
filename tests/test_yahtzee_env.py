@@ -14,7 +14,7 @@ class TestYahtzeeEnvBasics:
     def test_env_creation(self):
         env = YahtzeeEnv()
         assert isinstance(env.action_space, spaces.MultiDiscrete)
-        assert env.action_space.nvec.tolist() == [2, 2, 2, 2, 2, 14]
+        assert env.action_space.nvec.tolist() == [2, 2, 2, 2, 2, 13]
         assert env.observation_space.shape == (48,)
 
     def test_reset(self):
@@ -61,62 +61,63 @@ class TestYahtzeeEnvBasics:
 
 
 class TestRerollActions:
-    """Test re-roll actions via MultiDiscrete space."""
+    """Test re-roll actions via MultiDiscrete space (dual-head mode)."""
 
     def test_valid_reroll_roll1(self):
+        """Test that dice decisions work on Roll 1 and auto-advance to Roll 2."""
         env = YahtzeeEnv()
         obs, _ = env.reset(seed=42)
 
         # Get initial dice
         initial_dice = env.dice.copy()
 
-        # Re-roll all dice: [0,0,0,0,0] for dice decisions, 13 for continue
-        action = np.array([0, 0, 0, 0, 0, 13])
+        # Re-roll all dice: [0,0,0,0,0] for dice decisions, category ignored on Rolls 1-2
+        action = np.array([0, 0, 0, 0, 0, 0])  # Category value ignored
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Should not terminate
         assert not terminated
         assert not truncated
 
-        # Reward should be 0 for re-roll
+        # Reward should be 0 for re-roll phase
         assert reward == 0.0
 
-        # Roll counter should increment
+        # Roll counter should auto-increment
         assert info["roll_counter"] == 2
-
-        # Dice should have changed (with high probability)
-        # We can't guarantee they changed, but we can check the roll counter
+        assert env.roll_counter == 1
 
     def test_valid_reroll_roll2(self):
+        """Test that dice decisions work on Roll 2 and auto-advance to Roll 3."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Do first re-roll (use 13 for continue)
-        action = np.array([0, 0, 0, 0, 0, 13])
+        # Do first re-roll
+        action = np.array([0, 0, 0, 0, 0, 0])
         env.step(action)
-        assert env.roll_counter == 1
+        assert env.roll_counter == 1  # Now on Roll 2
 
         # Do second re-roll
         obs, reward, terminated, truncated, info = env.step(action)
 
         assert not terminated
         assert reward == 0.0
-        assert info["roll_counter"] == 3
+        assert info["roll_counter"] == 3  # Now on Roll 3
         assert env.roll_counter == 2
 
     def test_keep_all_dice(self):
+        """Test keeping all dice on Roll 1."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
         initial_dice = env.dice.copy()
 
-        # Keep all dice: [1,1,1,1,1] for dice decisions, 13 for continue
-        action = np.array([1, 1, 1, 1, 1, 13])
+        # Keep all dice: [1,1,1,1,1] for dice decisions
+        action = np.array([1, 1, 1, 1, 1, 0])  # Category ignored
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Dice should not change
         np.testing.assert_array_equal(env.dice, initial_dice)
-        assert info["roll_counter"] == 2
+        assert info["roll_counter"] == 2  # Auto-advanced to Roll 2
 
 
 class TestScoringActions:
@@ -375,51 +376,49 @@ class TestObservationSpace:
 
 
 class TestActionMasking:
-    """Test action masking for MultiDiscrete space."""
+    """Test action masking for MultiDiscrete space (dual-head mode)."""
 
     def test_action_masks_roll1(self):
+        """Roll 1: dice enabled, categories masked."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Roll 1: should allow dice decisions, all categories, and continue
         masks = env.action_masks()
-        assert masks.shape == (24,)
+        assert masks.shape == (23,)
         assert all(masks[0:10])  # Dice decisions enabled
-        assert all(masks[10:23])  # All scoring categories enabled (none filled yet)
-        assert masks[23]  # Continue action enabled
+        assert not any(masks[10:23])  # All categories masked on Roll 1
 
     def test_action_masks_roll2(self):
+        """Roll 2: dice enabled, categories masked."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
         # Take one reroll to get to Roll 2
-        action = np.array([0, 0, 0, 0, 0, 13])  # 13 = continue
+        action = np.array([0, 0, 0, 0, 0, 0])
         env.step(action)
 
-        # Roll 2: should allow dice decisions, all categories, and continue
         masks = env.action_masks()
-        assert masks.shape == (24,)
+        assert masks.shape == (23,)
         assert all(masks[0:10])  # Dice decisions enabled
-        assert all(masks[10:23])  # All scoring categories enabled
-        assert masks[23]  # Continue action enabled
+        assert not any(masks[10:23])  # All categories masked on Roll 2
 
     def test_action_masks_roll3(self):
+        """Roll 3: dice masked, categories enabled."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
         # Take two rerolls to get to Roll 3
-        action = np.array([0, 0, 0, 0, 0, 13])  # 13 = continue
+        action = np.array([0, 0, 0, 0, 0, 0])
         env.step(action)
         env.step(action)
 
-        # Roll 3: should allow only scoring categories, no dice or continue
         masks = env.action_masks()
-        assert masks.shape == (24,)
-        assert not any(masks[0:10])  # Dice decisions disabled
+        assert masks.shape == (23,)
+        assert not any(masks[0:10])  # Dice decisions masked
         assert all(masks[10:23])  # All scoring categories enabled (none filled yet)
-        assert not masks[23]  # Continue action disabled (must score)
 
-    def test_action_masks_filled_categories(self):
+    def test_action_masks_filled_categories_roll3(self):
+        """Test that filled categories are masked on Roll 3."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
@@ -430,7 +429,7 @@ class TestActionMasking:
 
         masks = env.action_masks()
 
-        # Dice decisions should be disabled
+        # Dice decisions should be masked
         assert not any(masks[0:10])
 
         # Aces (index 10) and Twos (index 11) should be disabled
@@ -440,164 +439,89 @@ class TestActionMasking:
         # Other categories should be enabled
         assert all(masks[12:23])
 
-        # Continue should be disabled on Roll 3
-        assert not masks[23]
 
-    def test_action_masks_filled_categories_roll1(self):
-        """Test that filled categories are masked even on Roll 1."""
+class TestDualHeadBehavior:
+    """Test dual-head behavior (Roll 1-2 = dice only, Roll 3 = category only)."""
+
+    def test_full_turn_flow(self):
+        """Test a complete turn: Roll 1 -> Roll 2 -> Roll 3 -> Score."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Fill some categories
-        env.scorecard[32] = 5  # Aces filled
-        env.scorecard[33] = 10  # Twos filled
-        # Stay on Roll 1 (roll_counter = 0)
-
-        masks = env.action_masks()
-
-        # Dice decisions should be enabled
-        assert all(masks[0:10])
-
-        # Aces (index 10) and Twos (index 11) should be disabled
-        assert not masks[10]
-        assert not masks[11]
-
-        # Other categories should be enabled for early scoring
-        assert all(masks[12:23])
-
-        # Continue should be enabled
-        assert masks[23]
-
-
-class TestEarlyScoring:
-    """Test early scoring functionality (scoring before Roll 3)."""
-
-    def test_early_scoring_roll1(self):
-        """Test that scoring on Roll 1 works correctly."""
-        env = YahtzeeEnv()
-        env.reset(seed=42)
-
-        # Set known dice
-        env.dice = np.array([1, 1, 1, 2, 3])
-        assert env.roll_counter == 0  # Roll 1
-
-        # Score in Aces (category 0) on Roll 1, keeping all dice
-        action = np.array([1, 1, 1, 1, 1, 0])  # Keep all dice + category 0
+        # Roll 1: dice decisions, auto-advance
+        action = np.array([1, 1, 1, 1, 1, 0])  # Keep all, category ignored
         obs, reward, terminated, truncated, info = env.step(action)
-
-        # Should get 3 points (three 1s), reward normalized by /50
-        assert reward == 3.0 / 50.0
-        assert info["scorecard"][32] == 3
-        assert info["scoring_roll"] == 1  # Scored on roll 1
-        assert info["turns_completed"] == 1
-
-        # Should not terminate (still have categories left)
-        assert not terminated
-
-        # Should be on a new turn (Roll 1)
-        assert info["roll_counter"] == 1
-        assert env.roll_counter == 0
-
-    def test_early_scoring_roll2(self):
-        """Test that scoring on Roll 2 works correctly."""
-        env = YahtzeeEnv()
-        env.reset(seed=42)
-
-        # Advance to Roll 2 with continue action
-        action_continue = np.array([0, 0, 0, 0, 0, 13])
-        env.step(action_continue)
+        assert reward == 0.0
         assert env.roll_counter == 1  # Now on Roll 2
 
-        # Set known dice
-        env.dice = np.array([2, 2, 2, 2, 5])
+        # Roll 2: dice decisions, auto-advance
+        action = np.array([0, 0, 0, 0, 0, 0])  # Reroll all, category ignored
+        obs, reward, terminated, truncated, info = env.step(action)
+        assert reward == 0.0
+        assert env.roll_counter == 2  # Now on Roll 3
 
-        # Score in Twos (category 1) on Roll 2, keeping all dice
-        action = np.array([1, 1, 1, 1, 1, 1])  # Keep all dice + category 1
+        # Roll 3: category selection only
+        env.dice = np.array([1, 1, 1, 2, 3])  # Set known dice for testing
+        action = np.array([0, 0, 0, 0, 0, 0])  # Dice ignored, category 0 (Aces)
         obs, reward, terminated, truncated, info = env.step(action)
 
-        # Should get 8 points (four 2s), reward normalized by /50
-        assert reward == 8.0 / 50.0
-        assert info["scorecard"][33] == 8
-        assert info["scoring_roll"] == 2  # Scored on roll 2
-        assert info["turns_completed"] == 1
+        # Should score 3 for Aces (three 1s)
+        assert reward == 3.0 / 50.0
+        assert info["scorecard"][32] == 3
+        assert info["scoring_roll"] == 3
+        assert env.roll_counter == 0  # Back to Roll 1 of new turn
 
-        # Should be on a new turn
-        assert info["roll_counter"] == 1
-        assert env.roll_counter == 0
-
-    def test_continue_action_roll1(self):
-        """Test that continue action (13) on Roll 1 advances to Roll 2."""
+    def test_dice_ignored_on_roll3(self):
+        """Test that dice decisions are ignored on Roll 3."""
         env = YahtzeeEnv()
         env.reset(seed=42)
+
+        # Advance to Roll 3
+        env.roll_counter = 2
+        env.dice = np.array([1, 1, 1, 1, 1])  # Yahtzee
 
         initial_dice = env.dice.copy()
 
-        # Use continue action with reroll all
-        action = np.array([0, 0, 0, 0, 0, 13])
+        # Try to reroll dice on Roll 3 (should be ignored)
+        action = np.array([0, 0, 0, 0, 0, 11])  # Reroll all + Yahtzee category
         obs, reward, terminated, truncated, info = env.step(action)
 
+        # Should have scored Yahtzee, dice unchanged before scoring
+        assert reward == 50.0 / 50.0  # Yahtzee = 50 points
+        assert info["scorecard"][43] == 50  # Category 11 = action 43
+
+    def test_category_ignored_on_roll1(self):
+        """Test that category selection is ignored on Rolls 1-2."""
+        env = YahtzeeEnv()
+        env.reset(seed=42)
+
+        env.dice = np.array([1, 1, 1, 1, 1])  # Yahtzee
+
+        # Try to score on Roll 1 (category should be ignored, only dice applied)
+        action = np.array([1, 1, 1, 1, 1, 11])  # Keep all + Yahtzee category
+        obs, reward, terminated, truncated, info = env.step(action)
+
+        # Should NOT score - just advance roll
         assert reward == 0.0
-        assert not terminated
-        assert info["roll_counter"] == 2  # Now on Roll 2
-        assert env.roll_counter == 1
+        assert info["scorecard"][43] == -1  # Yahtzee not scored
+        assert env.roll_counter == 1  # Advanced to Roll 2
 
-    def test_continue_action_roll2(self):
-        """Test that continue action (13) on Roll 2 advances to Roll 3."""
+    def test_always_scores_on_roll3(self):
+        """Test that scoring always happens on Roll 3."""
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Advance to Roll 2
-        action = np.array([0, 0, 0, 0, 0, 13])
-        env.step(action)
-        assert env.roll_counter == 1
+        # Set to Roll 3 with specific dice
+        env.roll_counter = 2
+        env.dice = np.array([3, 3, 3, 4, 5])
 
-        # Continue to Roll 3
+        # Score in Threes (category 2)
+        action = np.array([0, 0, 0, 0, 0, 2])
         obs, reward, terminated, truncated, info = env.step(action)
 
-        assert reward == 0.0
-        assert not terminated
-        assert info["roll_counter"] == 3  # Now on Roll 3
-        assert env.roll_counter == 2
-
-    def test_early_scoring_applies_dice_decisions(self):
-        """Test that dice reroll decisions are applied before early scoring."""
-        env = YahtzeeEnv()
-        env.reset(seed=42)
-
-        # Set known dice - we'll reroll some before scoring
-        env.dice = np.array([1, 2, 3, 4, 5])
-        # Sorted: [1, 2, 3, 4, 5]
-
-        # Keep dice positions 0,1 (values 1,2), reroll positions 2,3,4
-        # Then score in Chance (category 12)
-        # Note: We can't predict what the rerolled dice will be, so we test Chance
-        action = np.array([1, 1, 0, 0, 0, 12])  # Keep smallest 2, reroll rest, score Chance
-
-        obs, reward, terminated, truncated, info = env.step(action)
-
-        # Should have scored something (dice were rerolled then scored), normalized by /50
-        assert reward >= 3.0 / 50.0  # At minimum, kept 1+2 = 3
-        assert info["scorecard"][44] is not None  # Chance is filled
-        assert info["scoring_roll"] == 1
-
-    def test_game_completion_with_early_scoring(self):
-        """Test that game completes correctly when using early scoring."""
-        env = YahtzeeEnv()
-        env.reset(seed=42)
-
-        # Fill all 13 categories using early scoring on Roll 1
-        for category_idx in range(13):
-            env.dice = np.array([1, 2, 3, 4, 5])
-            env.roll_counter = 0  # Ensure on Roll 1
-            action = np.array([0, 0, 0, 0, 0, category_idx])
-            obs, reward, terminated, truncated, info = env.step(action)
-
-            if category_idx == 12:  # Last category
-                assert terminated
-                assert info["turns_completed"] == 13
-            else:
-                assert not terminated
-                assert env.roll_counter == 0  # Should be on new turn's Roll 1
+        assert reward == 9.0 / 50.0  # Three 3s = 9 points
+        assert info["scorecard"][34] == 9
+        assert info["scoring_roll"] == 3
 
 
 class TestEdgeCases:
