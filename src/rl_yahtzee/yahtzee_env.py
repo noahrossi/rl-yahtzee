@@ -7,6 +7,26 @@ from gymnasium import spaces
 import numpy as np
 from typing import Dict, Tuple, Any, List, Optional
 
+from rl_yahtzee.constants import (
+    NUM_DICE,
+    DICE_FACES,
+    NUM_CATEGORIES,
+    NUM_TURNS,
+    CATEGORY_ACTION_START,
+    CATEGORY_ACTION_END,
+    UPPER_SECTION_BONUS_THRESHOLD,
+    ACTION_SPACE_NVEC,
+    ACTION_MASK_SIZE,
+    OBSERVATION_DIM,
+    OBS_DICE_DIM,
+    OBS_SCORECARD_START,
+    OBS_ROLL_COUNTER_START,
+    OBS_BONUS_PROGRESS_IDX,
+    OBS_TURN_PROGRESS_IDX,
+    MASK_DICE_END,
+    MASK_CATEGORY_START,
+    MAX_YAHTZEE_SCORE,
+)
 from rl_yahtzee.yahtzee_engine import (
     calculate_score,
     check_upper_section_bonus,
@@ -47,11 +67,11 @@ class YahtzeeEnv(gym.Env):
         # Action space: MultiDiscrete with 5 binary dice decisions + 13 category choices
         # Rolls 1-2: Only dice decisions used (categories masked)
         # Roll 3: Only category selection used (dice masked)
-        self.action_space = spaces.MultiDiscrete([2, 2, 2, 2, 2, 13])
+        self.action_space = spaces.MultiDiscrete(ACTION_SPACE_NVEC)
 
         # Observation space: 48 dimensions, normalized to [-1, 1] or [0, 1]
         self.observation_space = spaces.Box(
-            low=-1.0, high=1.0, shape=(48,), dtype=np.float32
+            low=-1.0, high=1.0, shape=(OBSERVATION_DIM,), dtype=np.float32
         )
 
         self.render_mode = render_mode
@@ -59,7 +79,7 @@ class YahtzeeEnv(gym.Env):
         self.yahtzee_boost_prob = yahtzee_boost_prob
 
         # Game state
-        self.dice: np.ndarray = np.zeros(5, dtype=np.int32)
+        self.dice: np.ndarray = np.zeros(NUM_DICE, dtype=np.int32)
         self.scorecard: Dict[int, int] = {}  # Maps category action (32-44) to score
         self.roll_counter: int = 0  # 0 = Roll 1, 1 = Roll 2, 2 = Roll 3
         self.upper_bonus_earned: bool = False
@@ -82,10 +102,10 @@ class YahtzeeEnv(gym.Env):
         """Roll all 5 dice, with optional yahtzee boost."""
         if self.yahtzee_boost_prob > 0 and self.np_random.random() < self.yahtzee_boost_prob:
             # Force a yahtzee: all dice same value
-            value = self.np_random.integers(1, 7)
-            return np.full(5, value, dtype=np.int32)
+            value = self.np_random.integers(1, DICE_FACES + 1)
+            return np.full(NUM_DICE, value, dtype=np.int32)
         else:
-            return self.np_random.integers(1, 7, size=5, dtype=np.int32)
+            return self.np_random.integers(1, DICE_FACES + 1, size=NUM_DICE, dtype=np.int32)
 
     def reset(
         self, seed: Optional[int] = None, options: Optional[Dict] = None
@@ -97,7 +117,7 @@ class YahtzeeEnv(gym.Env):
             self.seed(seed)
 
         # Initialize scorecard with -1 for all categories (empty)
-        self.scorecard = {i: -1 for i in range(32, 45)}
+        self.scorecard = {i: -1 for i in range(CATEGORY_ACTION_START, CATEGORY_ACTION_END)}
 
         # Roll initial dice
         self.dice = self._roll_all_dice()
@@ -125,30 +145,30 @@ class YahtzeeEnv(gym.Env):
             - 46: Bonus progress = upper_sum / 63 (range [0, 1+])
             - 47: Turn progress = turns_completed / 13 (range [0, 1])
         """
-        obs = np.zeros(48, dtype=np.float32)
+        obs = np.zeros(OBSERVATION_DIM, dtype=np.float32)
 
         # Dice: sorted one-hot encoding (5 dice x 6 values = 30 dimensions)
         sorted_dice = np.sort(self.dice)
         for i, die_value in enumerate(sorted_dice):
-            obs[i * 6 + (die_value - 1)] = 1.0
+            obs[i * DICE_FACES + (die_value - 1)] = 1.0
 
-        # Scorecard: 13 values (indices 30-42), binary availability mask
+        # Scorecard: 13 values, binary availability mask
         # 1.0 for available (empty), 0.0 for filled
-        for i, category_action in enumerate(range(32, 45)):
+        for i, category_action in enumerate(range(CATEGORY_ACTION_START, CATEGORY_ACTION_END)):
             score = self.scorecard[category_action]
-            obs[30 + i] = 1.0 if score == -1 else 0.0
+            obs[OBS_SCORECARD_START + i] = 1.0 if score == -1 else 0.0
 
-        # Roll counter: one-hot (indices 43-45)
-        obs[43 + self.roll_counter] = 1.0
+        # Roll counter: one-hot
+        obs[OBS_ROLL_COUNTER_START + self.roll_counter] = 1.0
 
         # Bonus progress: upper_sum / 63
         # 0.0 = no progress, 1.0 = reached bonus threshold
         upper_sum = calculate_upper_section_total(self.scorecard)
-        obs[46] = upper_sum / 63.0
+        obs[OBS_BONUS_PROGRESS_IDX] = upper_sum / float(UPPER_SECTION_BONUS_THRESHOLD)
 
         # Turn progress: turns_completed / 13
         # 0.0 = start of game, 1.0 = last turn (13/13)
-        obs[47] = self.turns_completed / 13.0
+        obs[OBS_TURN_PROGRESS_IDX] = self.turns_completed / float(NUM_TURNS)
 
         return obs
 
@@ -196,10 +216,10 @@ class YahtzeeEnv(gym.Env):
             sorted_indices = np.argsort(self.dice)
 
             # Apply reroll decisions
-            for sorted_pos in range(5):
+            for sorted_pos in range(NUM_DICE):
                 if dice_decisions[sorted_pos] == 0:  # Reroll this die
                     original_pos = sorted_indices[sorted_pos]
-                    self.dice[original_pos] = self.np_random.integers(1, 7)
+                    self.dice[original_pos] = self.np_random.integers(1, DICE_FACES + 1)
 
             # Auto-advance to next roll
             self.roll_counter += 1
@@ -214,11 +234,11 @@ class YahtzeeEnv(gym.Env):
             category_choice = int(action[5])
 
             # Map category_choice to action index (0 → 32, 1 → 33, ..., 12 → 44)
-            category_action = 32 + category_choice
+            category_action = CATEGORY_ACTION_START + category_choice
 
             # Check if category is already filled (shouldn't happen with proper masking)
             if self.scorecard[category_action] != -1:
-                reward = self.invalid_move_penalty / 50.0
+                reward = self.invalid_move_penalty / float(MAX_YAHTZEE_SCORE)
                 terminated = True
                 info = self._get_info()
                 info["invalid_action"] = "category_already_filled"
@@ -253,7 +273,7 @@ class YahtzeeEnv(gym.Env):
             observation = self._get_observation()
 
             # Normalize reward (max single score is 50 for yahtzee)
-            reward = reward / 50.0
+            reward = reward / float(MAX_YAHTZEE_SCORE)
             return observation, reward, terminated, truncated, info
 
     def action_masks(self) -> np.ndarray:
@@ -270,22 +290,22 @@ class YahtzeeEnv(gym.Env):
             - Roll 3: Mask ALL dice decisions (0-9), enable unfilled categories (10-22)
 
         Returns:
-            np.ndarray of shape (23,) with True for valid actions, False for invalid
+            np.ndarray of shape (ACTION_MASK_SIZE,) with True for valid actions, False for invalid
         """
         # Initialize all masks to False
-        mask = np.zeros(23, dtype=np.bool_)
+        mask = np.zeros(ACTION_MASK_SIZE, dtype=np.bool_)
 
         if self.roll_counter < 2:  # Rolls 1-2: dice decisions only
             # Enable all dice decisions (indices 0-9)
-            mask[0:10] = True
+            mask[0:MASK_DICE_END] = True
             # Categories are masked (indices 10-22 stay False)
 
         else:  # Roll 3: category selection only
             # Dice decisions are masked (indices 0-9 stay False)
             # Enable unfilled scoring categories (indices 10-22)
-            for i, category_action in enumerate(range(32, 45)):
+            for i, category_action in enumerate(range(CATEGORY_ACTION_START, CATEGORY_ACTION_END)):
                 if self.scorecard[category_action] == -1:  # Empty
-                    mask[10 + i] = True
+                    mask[MASK_CATEGORY_START + i] = True
 
         return mask
 

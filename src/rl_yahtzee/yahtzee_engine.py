@@ -7,6 +7,14 @@ from collections import Counter
 
 import numpy as np
 
+from rl_yahtzee.constants import (
+    CATEGORY_ACTION_START,
+    CATEGORY_ACTION_END,
+    UPPER_SECTION_BONUS_THRESHOLD,
+    UPPER_SECTION_BONUS_POINTS,
+    NUM_DICE,
+)
+
 
 # Category indices (for actions 32-44)
 CATEGORIES = {
@@ -25,9 +33,9 @@ CATEGORIES = {
     44: "Chance",
 }
 
-UPPER_SECTION_INDICES = list(range(32, 38))  # 32-37
-UPPER_SECTION_BONUS_THRESHOLD = 63
-UPPER_SECTION_BONUS = 35
+UPPER_SECTION_INDICES = list(range(CATEGORY_ACTION_START, CATEGORY_ACTION_START + 6))  # 32-37
+# Re-export for backward compatibility
+UPPER_SECTION_BONUS = UPPER_SECTION_BONUS_POINTS
 
 
 def score_upper_section(dice: List[int], number: int) -> int:
