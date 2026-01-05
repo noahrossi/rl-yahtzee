@@ -843,31 +843,15 @@ def render_sidebar():
             help="Select a trained MaskablePPO model"
         )
 
-        # Or use file path input
-        st.text("Or enter path:")
-        model_path_input = st.text_input(
-            "Model path",
-            value="models/test_model/model.zip/final_model",
-            label_visibility="collapsed"
-        )
-
-        load_button = st.button("Load Model", type="primary")
-
-        if load_button:
-            if uploaded_file is not None:
-                # Save uploaded file temporarily
-                temp_path = f"/tmp/{uploaded_file.name}"
-                with open(temp_path, "wb") as f:
-                    f.write(uploaded_file.getbuffer())
-                try:
-                    load_model(temp_path)
-                except Exception as e:
-                    st.error(f"Error loading model: {e}")
-            elif model_path_input:
-                try:
-                    load_model(model_path_input)
-                except Exception as e:
-                    st.error(f"Error loading model: {e}")
+        if uploaded_file is not None:
+            # Save uploaded file temporarily and load
+            temp_path = f"/tmp/{uploaded_file.name}"
+            with open(temp_path, "wb") as f:
+                f.write(uploaded_file.getbuffer())
+            try:
+                load_model(temp_path)
+            except Exception as e:
+                st.error(f"Error loading model: {e}")
 
         # Model info
         if st.session_state.model_loaded and st.session_state.model is not None:
