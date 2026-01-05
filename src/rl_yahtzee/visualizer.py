@@ -875,20 +875,15 @@ def main():
                 render_action_probabilities(probs, action_masks, recommended_action, st.session_state.manual_dice)
 
             with col2:
+                render_dice(st.session_state.manual_dice)
                 render_value_estimate(value)
 
             st.divider()
 
-            # Display dice and scorecard
-            col1, col2 = st.columns([1, 2])
-
-            with col1:
-                render_dice(st.session_state.manual_dice)
-
-            with col2:
-                upper_sum = calculate_upper_section_total(st.session_state.manual_scorecard)
-                upper_bonus_earned = upper_sum >= 63
-                render_scorecard_table(st.session_state.manual_scorecard, upper_bonus_earned)
+            # Display scorecard
+            upper_sum = calculate_upper_section_total(st.session_state.manual_scorecard)
+            upper_bonus_earned = upper_sum >= 63
+            render_scorecard_table(st.session_state.manual_scorecard, upper_bonus_earned)
 
     else:  # Simulation Mode
         obs, action_masks = render_simulation_mode()
@@ -917,21 +912,16 @@ def main():
                 render_action_probabilities(probs, action_masks, recommended_action, st.session_state.sim_info['dice'].tolist())
 
             with col2:
+                render_dice(st.session_state.sim_info['dice'].tolist())
                 render_value_estimate(value)
 
             st.divider()
 
-            # Display dice and scorecard
-            col1, col2 = st.columns([1, 2])
-
-            with col1:
-                render_dice(st.session_state.sim_info['dice'].tolist())
-
-            with col2:
-                render_scorecard_table(
-                    st.session_state.sim_info['scorecard'],
-                    st.session_state.sim_info['upper_bonus_earned']
-                )
+            # Display scorecard
+            render_scorecard_table(
+                st.session_state.sim_info['scorecard'],
+                st.session_state.sim_info['upper_bonus_earned']
+            )
 
 
 def run_cli():
