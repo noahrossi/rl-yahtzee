@@ -722,16 +722,8 @@ def render_value_estimate(value: float):
     st.metric(
         label="Expected State Value",
         value=f"{value:.2f}",
-        help="Expected cumulative reward from this state according to the value network"
+        help="Expected cumulative reward from this state according to the value network (normalized)"
     )
-
-    # Add context
-    if value > 200:
-        st.success("💪 Strong position! Model expects high final score.")
-    elif value > 150:
-        st.info("📊 Average position.")
-    else:
-        st.warning("⚠️ Weak position. Model expects low final score.")
 
 
 def render_scorecard_table(
