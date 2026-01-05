@@ -319,7 +319,6 @@ uv run train --timesteps 2000000 \
 ### Limitations
 
 - **Yahtzee Bonuses**: The extra 100 points for subsequent Yahtzees after the first are not implemented
-- **Joker Rules**: Not implemented in this version
 
 ## Example Game Output
 
