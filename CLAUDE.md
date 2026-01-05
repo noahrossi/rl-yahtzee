@@ -12,7 +12,7 @@ uv run pytest
 uv run pytest tests/test_yahtzee_env.py -v
 
 # Run a specific test
-uv run pytest tests/test_yahtzee_env.py::TestEarlyScoring::test_early_scoring_roll1 -v
+uv run pytest tests/test_yahtzee_env.py::TestDualHeadBehavior::test_roll1_only_dice_decisions -v
 
 # Train a model
 uv run python train.py --timesteps 1000000 --n-envs 8
@@ -29,10 +29,19 @@ uv run streamlit run visualizer.py
 ### Core Components
 
 **`src/yahtzee_env.py`** - Gymnasium environment with:
-- Action space: `MultiDiscrete([2, 2, 2, 2, 2, 14])` - 5 dice decisions + 14 category options (including "continue rolling")
-- Observation space: 48-dim normalized vector (dice one-hot, scorecard, roll counter, bonus progress)
-- `action_masks()` returns shape (24,) boolean array for MaskablePPO
-- Early scoring: Agent can score on any roll (category 0-12) or continue rolling (category 13)
+- Action space: `MultiDiscrete([2, 2, 2, 2, 2, 13])` - 5 dice decisions + 13 category options
+- Observation space: 48-dim normalized vector (dice one-hot, scorecard availability mask, roll counter, bonus progress)
+- `action_masks()` returns shape (23,) boolean array for MaskablePPO
+- Dual-head behavior: Rolls 1-2 use only dice decisions, Roll 3 uses only category selection
+
+**`src/dual_head_policy.py`** - Custom MaskableActorCriticPolicy with:
+- Separate dice head (10 outputs: 5 dice × 2 options) and category head (13 outputs)
+- Uses `DualHeadMultiCategoricalDistribution` to exclude masked dimensions from loss
+
+**`src/dual_head_distribution.py`** - Custom distribution that:
+- Tracks which action dimensions are active based on masking
+- Excludes fully-masked dimensions from log_prob and entropy calculations
+- Ensures gradients only flow through the active head
 
 **`src/yahtzee_engine.py`** - Game logic:
 - Scoring functions for all 13 categories
@@ -40,6 +49,7 @@ uv run streamlit run visualizer.py
 - `format_multidiscrete_action()` for human-readable action descriptions
 
 **`train.py`** - Training with MaskablePPO:
+- Uses `DualHeadMaskablePolicy` (custom dual-head policy)
 - Uses `YahtzeeFeatureExtractor` (custom feature extractor)
 - `YahtzeeMetricsCallback` tracks game-specific metrics
 - WandB integration for experiment tracking
@@ -47,10 +57,11 @@ uv run streamlit run visualizer.py
 **`visualizer.py`** - Streamlit app:
 - Manual mode: construct custom game states
 - Simulation mode: watch model play
-- Requires model with matching action space `[2,2,2,2,2,14]`
+- Requires model with matching action space `[2,2,2,2,2,13]`
 
 ### Key Design Patterns
 
-1. **Sorted dice**: Dice are always sorted before encoding/action mapping for permutation invariance
-2. **Action masking**: Environment provides masks via `action_masks()`, MaskablePPO uses them
-3. **Category indexing**: Agent uses 0-12, engine uses 32-44 (conversion: `category_action = 32 + category_choice`)
+1. **Dual-head policy**: Separate action heads for dice (Rolls 1-2) and categories (Roll 3) with phase-based masking
+2. **Sorted dice**: Dice are always sorted before encoding/action mapping for permutation invariance
+3. **Action masking**: Environment provides masks via `action_masks()`, MaskablePPO uses them
+4. **Category indexing**: Agent uses 0-12, engine uses 32-44 (conversion: `category_action = 32 + category_choice`)
