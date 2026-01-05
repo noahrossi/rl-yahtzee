@@ -100,14 +100,14 @@ def load_model(model_path: str) -> MaskablePPO:
             if not isinstance(model.action_space, spaces.MultiDiscrete):
                 st.error(
                     f"❌ **Incompatible Model**: This model was trained with action space type '{action_space_type}'. "
-                    f"The environment now uses MultiDiscrete([2,2,2,2,2,14]). "
+                    f"The environment now uses MultiDiscrete([2,2,2,2,2,13]). "
                     f"Please retrain your model with the new action space."
                 )
                 return None
 
-            if model.action_space.nvec.tolist() != [2, 2, 2, 2, 2, 14]:
+            if model.action_space.nvec.tolist() != [2, 2, 2, 2, 2, 13]:
                 st.error(
-                    f"❌ **Incompatible Model**: Expected action space MultiDiscrete([2,2,2,2,2,14]), "
+                    f"❌ **Incompatible Model**: Expected action space MultiDiscrete([2,2,2,2,2,13]), "
                     f"but got MultiDiscrete({model.action_space.nvec.tolist()})."
                 )
                 return None
@@ -134,12 +134,12 @@ def get_action_probabilities(
     Args:
         model: Loaded MaskablePPO model
         obs: Observation array (48,)
-        action_masks: Boolean mask array (24,) for MultiDiscrete([2,2,2,2,2,14])
+        action_masks: Boolean mask array (23,) for MultiDiscrete([2,2,2,2,2,13])
 
     Returns:
         probs_dict: Dictionary with separate probability distributions:
             - 'dice': List of 5 arrays, each shape (2,) for reroll/keep probabilities
-            - 'category': Array of shape (14,) for category probabilities (0-12 = score, 13 = continue)
+            - 'category': Array of shape (13,) for category probabilities (0-12 = scoring categories)
         recommended_action: Numpy array of shape (6,) with recommended action
     """
     # Convert to tensor and add batch dimension
@@ -167,12 +167,12 @@ def get_action_probabilities(
                 die_probs = distribution.distributions[i].probs.cpu().numpy()[0]
                 probs_dict['dice'].append(die_probs)
 
-            # Category has 14 options (0-12 = score in category, 13 = continue rolling)
+            # Category has 13 options (0-12 = score in category)
             probs_dict['category'] = distribution.distributions[5].probs.cpu().numpy()[0]
         else:
             raise ValueError(
                 "This model was trained with the old Discrete(45) action space. "
-                "The environment now uses MultiDiscrete([2,2,2,2,2,14]). "
+                "The environment now uses MultiDiscrete([2,2,2,2,2,13]). "
                 "Please retrain your model with the new action space."
             )
 
@@ -261,31 +261,25 @@ def build_action_masks_from_widgets(
     """
     Build action mask array for MultiDiscrete space matching YahtzeeEnv.action_masks().
 
-    Shape: (24,) = sum([2,2,2,2,2,14])
+    Shape: (23,) = sum([2,2,2,2,2,13])
     Layout:
         - Indices 0-9: Dice decisions (2 options per die × 5 dice)
         - Indices 10-22: Category selection (13 scoring categories)
-        - Index 23: Continue rolling action
+
+    Dual-head masking:
+        - Rolls 1-2: Only dice decisions enabled
+        - Roll 3: Only category selection enabled
     """
     # Initialize all masks to False
-    mask = np.zeros(24, dtype=np.bool_)
+    mask = np.zeros(23, dtype=np.bool_)
 
-    if roll_counter < 2:  # Rolls 1-2: can reroll or score early
+    if roll_counter < 2:  # Rolls 1-2: dice decisions only
         # Enable all dice decisions (indices 0-9)
         mask[0:10] = True
+        # Categories are masked (indices 10-22 stay False)
 
-        # Enable unfilled scoring categories (indices 10-22)
-        for i, category_action in enumerate(range(32, 45)):
-            if scorecard[category_action] == -1:  # Empty
-                mask[10 + i] = True
-
-        # Enable continue action (index 23)
-        mask[23] = True
-
-    else:  # Roll 3: must score
-        # All dice decisions masked (indices 0-9)
-        # Continue action masked (index 23)
-
+    else:  # Roll 3: category selection only
+        # Dice decisions masked (indices 0-9 stay False)
         # Enable unfilled scoring categories (indices 10-22)
         for i, category_action in enumerate(range(32, 45)):
             if scorecard[category_action] == -1:  # Empty
@@ -575,19 +569,18 @@ def render_action_probabilities(
     """
     Display action probabilities for MultiDiscrete action space.
 
-    Shows separate visualizations for:
-    - Dice keep/reroll probabilities (when on Rolls 1-2)
-    - Category/Continue selection probabilities (all rolls, with continue on Rolls 1-2)
+    Dual-head architecture:
+    - Rolls 1-2: Shows dice keep/reroll probabilities only
+    - Roll 3: Shows category selection probabilities only
     """
     st.subheader("Action Probabilities")
 
     sorted_dice = sorted(dice)
 
-    # Check which phase we're in based on masks
-    # Dice decisions are indices 0-9, categories are indices 10-22, continue is index 23
+    # Check which phase we're in based on masks (dual-head architecture)
+    # Dice decisions are indices 0-9, categories are indices 10-22
     dice_active = any(action_masks[0:10])
-    category_active = any(action_masks[10:24])  # Includes continue action
-    continue_active = action_masks[23] if len(action_masks) > 23 else False
+    category_active = any(action_masks[10:23])
 
     if dice_active:
         # Rolls 1-2: Show dice keep/reroll probabilities
@@ -658,16 +651,13 @@ def render_action_probabilities(
         st.info(f"🎲 **Dice Decision:** {rec_str}")
 
     if category_active:
-        # Show category selection probabilities (including continue on Rolls 1-2)
+        # Show category selection probabilities (Roll 3 only in dual-head mode)
         from rl_yahtzee.yahtzee_engine import get_category_name
 
-        if continue_active:
-            st.write("**Score Now or Continue Rolling?**")
-        else:
-            st.write("**Category Selection Probabilities**")
+        st.write("**Category Selection Probabilities**")
 
-        # Create category labels and probabilities (14 options: 0-12 = categories, 13 = continue)
-        category_labels = [get_category_name(i) for i in range(13)] + ["Continue Rolling"]
+        # Create category labels and probabilities (13 categories)
+        category_labels = [get_category_name(i) for i in range(13)]
         category_probs = probs_dict['category']
 
         # Filter to valid categories only (based on masks)
@@ -675,9 +665,6 @@ def render_action_probabilities(
         for i in range(13):
             if action_masks[10 + i]:  # Category i is at index 10+i in flattened mask
                 valid_category_indices.append(i)
-        # Check continue action (index 23)
-        if len(action_masks) > 23 and action_masks[23]:
-            valid_category_indices.append(13)  # Continue is category index 13
 
         valid_labels = [category_labels[i] for i in valid_category_indices]
         valid_probs = [category_probs[i] for i in valid_category_indices]
@@ -689,18 +676,13 @@ def render_action_probabilities(
 
         # Highlight recommended
         recommended_cat_idx = int(recommended_action[5])
-        if recommended_cat_idx == 13:
-            recommended_cat_name = "Continue Rolling"
-        else:
-            recommended_cat_name = get_category_name(recommended_cat_idx)
+        recommended_cat_name = get_category_name(recommended_cat_idx)
 
-        # Color coding: green for recommended, orange for continue, blue for scoring categories
+        # Color coding: green for recommended, blue for other categories
         colors = []
         for label in sorted_labels:
             if label == recommended_cat_name:
                 colors.append('lightgreen')
-            elif label == "Continue Rolling":
-                colors.append('orange')
             else:
                 colors.append('lightblue')
 
@@ -715,10 +697,9 @@ def render_action_probabilities(
             )
         ])
 
-        chart_title = "Score vs Continue Probabilities" if continue_active else "Category Selection Probabilities"
         fig.update_layout(
-            title=chart_title,
-            xaxis_title="Action",
+            title="Category Selection Probabilities",
+            xaxis_title="Category",
             yaxis_title="Probability",
             yaxis_range=[0, max(sorted_probs) * 1.2] if len(sorted_probs) > 0 else [0, 1],
             height=400
@@ -728,13 +709,10 @@ def render_action_probabilities(
 
         # Show recommended action
         recommended_prob = category_probs[recommended_cat_idx]
-        if recommended_cat_idx == 13:
-            st.info(f"🎯 **Recommended Action:** Continue Rolling ({recommended_prob:.1%})")
-        else:
-            from rl_yahtzee.yahtzee_engine import calculate_score
-            category_action = 32 + recommended_cat_idx
-            score = calculate_score(dice, category_action)
-            st.info(f"🎯 **Recommended Category:** {recommended_cat_name} ({recommended_prob:.1%}) - would score {score} points")
+        from rl_yahtzee.yahtzee_engine import calculate_score
+        category_action = 32 + recommended_cat_idx
+        score = calculate_score(dice, category_action)
+        st.info(f"🎯 **Recommended Category:** {recommended_cat_name} ({recommended_prob:.1%}) - would score {score} points")
 
 
 def render_value_estimate(value: float):
