@@ -521,13 +521,17 @@ def train(
         model = MaskablePPO.load(load_model_path, env=env)
         # Update hyperparameters if specified
         model.learning_rate = learning_rate
+        model.lr_schedule = lambda _: learning_rate  # Fix: update the schedule
         model.batch_size = batch_size
         model.gamma = gamma
         model.ent_coef = ent_coef
         model.gae_lambda = gae_lambda
         model.n_steps = n_steps
+        # Update optimizer's learning rate directly
+        for param_group in model.policy.optimizer.param_groups:
+            param_group["lr"] = learning_rate
         print(
-            "Model loaded successfully. Continuing training with updated hyperparameters."
+            f"Model loaded successfully. Continuing training with lr={learning_rate}."
         )
     else:
         print("Creating new MaskablePPO model with DualHeadMaskablePolicy...")
