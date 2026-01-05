@@ -15,28 +15,13 @@ from sb3_contrib import MaskablePPO
 from sb3_contrib.common.wrappers import ActionMasker
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 from stable_baselines3.common.vec_env import DummyVecEnv
 from wandb.integration.sb3 import WandbCallback
 
 import wandb
 from rl_yahtzee.dual_head_policy import DualHeadMaskablePolicy
+from rl_yahtzee.feature_extractor import YahtzeeFeatureExtractor
 from rl_yahtzee.yahtzee_env import YahtzeeEnv
-
-
-class YahtzeeFeatureExtractor(BaseFeaturesExtractor):
-    def __init__(self, observation_space, features_dim=128):
-        super().__init__(observation_space, features_dim)
-        # The input dim is automatically inferred from the env
-        n_input = observation_space.shape[0]
-
-        self.shared_net = th.nn.Sequential(
-            th.nn.Linear(n_input, features_dim),
-            th.nn.ReLU(),
-        )
-
-    def forward(self, observations):
-        return self.shared_net(observations)
 
 
 class YahtzeeMetricsCallback(BaseCallback):

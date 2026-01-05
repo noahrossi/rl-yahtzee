@@ -22,7 +22,6 @@ import pandas as pd
 
 # Stable Baselines
 from sb3_contrib import MaskablePPO
-from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
 # Project imports
 from rl_yahtzee.yahtzee_env import YahtzeeEnv
@@ -30,33 +29,11 @@ from rl_yahtzee.yahtzee_engine import (
     CATEGORIES,
     calculate_upper_section_total,
     UPPER_SECTION_BONUS,
-    decode_keep_action,
     decode_keep_action_sorted,
     calculate_score,
 )
 from rl_yahtzee.eval import format_action_description
-
-
-# =============================================================================
-# CUSTOM POLICY (needed for model loading)
-# =============================================================================
-
-class YahtzeeFeatureExtractor(BaseFeaturesExtractor):
-    """
-    Custom feature extractor for Yahtzee.
-    This must be defined for loading models that were trained with it.
-    """
-    def __init__(self, observation_space, features_dim=128):
-        super().__init__(observation_space, features_dim)
-        n_input = observation_space.shape[0]
-
-        self.shared_net = torch.nn.Sequential(
-            torch.nn.Linear(n_input, features_dim),
-            torch.nn.ReLU(),
-        )
-
-    def forward(self, observations):
-        return self.shared_net(observations)
+from rl_yahtzee.feature_extractor import YahtzeeFeatureExtractor
 
 
 # =============================================================================
