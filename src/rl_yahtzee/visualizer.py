@@ -567,7 +567,7 @@ def render_simulation_mode():
 # =============================================================================
 
 def render_action_probabilities(
-    probs_dict: Dict,
+    probs_dict: dict,
     action_masks: np.ndarray,
     recommended_action: np.ndarray,
     dice: list[int]
