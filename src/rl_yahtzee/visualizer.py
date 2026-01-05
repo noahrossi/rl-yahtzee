@@ -25,8 +25,8 @@ from sb3_contrib import MaskablePPO
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 
 # Project imports
-from src.yahtzee_env import YahtzeeEnv
-from src.yahtzee_engine import (
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
+from rl_yahtzee.yahtzee_engine import (
     CATEGORIES,
     calculate_upper_section_total,
     UPPER_SECTION_BONUS,
@@ -34,7 +34,7 @@ from src.yahtzee_engine import (
     decode_keep_action_sorted,
     calculate_score,
 )
-from eval import format_action_description
+from rl_yahtzee.eval import format_action_description
 
 
 # =============================================================================
@@ -570,7 +570,7 @@ def render_simulation_mode():
                     roll_num = entry['roll_num']
 
                     # Format action description for MultiDiscrete
-                    from src.yahtzee_engine import format_multidiscrete_action
+                    from rl_yahtzee.yahtzee_engine import format_multidiscrete_action
                     # roll_num is 1-indexed, convert to 0-indexed roll_counter
                     action_desc = format_multidiscrete_action(action, dice, roll_num - 1)
                     if reward > 0:
@@ -682,7 +682,7 @@ def render_action_probabilities(
 
     if category_active:
         # Show category selection probabilities (including continue on Rolls 1-2)
-        from src.yahtzee_engine import get_category_name
+        from rl_yahtzee.yahtzee_engine import get_category_name
 
         if continue_active:
             st.write("**Score Now or Continue Rolling?**")
@@ -754,7 +754,7 @@ def render_action_probabilities(
         if recommended_cat_idx == 13:
             st.info(f"🎯 **Recommended Action:** Continue Rolling ({recommended_prob:.1%})")
         else:
-            from src.yahtzee_engine import calculate_score
+            from rl_yahtzee.yahtzee_engine import calculate_score
             category_action = 32 + recommended_cat_idx
             score = calculate_score(dice, category_action)
             st.info(f"🎯 **Recommended Category:** {recommended_cat_name} ({recommended_prob:.1%}) - would score {score} points")
@@ -1021,6 +1021,19 @@ def main():
                     st.session_state.sim_info['scorecard'],
                     st.session_state.sim_info['upper_bonus_earned']
                 )
+
+
+def run_cli():
+    """CLI entrypoint that runs the visualizer via streamlit."""
+    import sys
+    from streamlit.web.cli import main as st_main
+
+    # Get the path to this file
+    visualizer_path = Path(__file__).resolve()
+
+    # Run streamlit with this file
+    sys.argv = ["streamlit", "run", str(visualizer_path)] + sys.argv[1:]
+    st_main()
 
 
 if __name__ == "__main__":

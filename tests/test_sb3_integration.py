@@ -3,7 +3,7 @@
 import pytest
 from stable_baselines3.common.env_checker import check_env
 
-from src.yahtzee_env import YahtzeeEnv
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 
 class TestSB3Integration:

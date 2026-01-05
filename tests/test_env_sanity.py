@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from src.yahtzee_env import YahtzeeEnv
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 
 class TestEnvSanity:

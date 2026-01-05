@@ -15,8 +15,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from eval import evaluate
-from train import train
+from rl_yahtzee.eval import evaluate
+from rl_yahtzee.train import train
 
 # Initialize Rich console for beautiful output
 console = Console()

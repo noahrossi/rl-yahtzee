@@ -32,17 +32,20 @@ pip install -e .
 ```
 rl-yahtzee/
 ├── src/
-│   ├── yahtzee_engine.py        # Game logic and scoring
-│   ├── yahtzee_env.py           # Gymnasium environment
-│   ├── dual_head_policy.py      # Custom MaskableActorCriticPolicy with separate action heads
-│   └── dual_head_distribution.py # Custom distribution excluding masked dimensions from loss
+│   └── rl_yahtzee/               # Main package
+│       ├── yahtzee_engine.py     # Game logic and scoring
+│       ├── yahtzee_env.py        # Gymnasium environment
+│       ├── dual_head_policy.py   # Custom MaskableActorCriticPolicy with separate action heads
+│       ├── dual_head_distribution.py # Custom distribution excluding masked dimensions from loss
+│       ├── train.py              # Training script (train)
+│       ├── eval.py               # Evaluation script (eval)
+│       ├── tune.py               # Optuna hyperparameter tuning (tune)
+│       └── visualizer.py         # Streamlit web app (viz)
 ├── tests/
 │   ├── test_yahtzee_engine.py
-│   └── test_yahtzee_env.py
-├── train.py                  # Training script
-├── eval.py                   # Evaluation script
-├── visualizer.py             # Streamlit web app for model inspection
-├── tune.py                   # Optuna hyperparameter tuning
+│   ├── test_yahtzee_env.py
+│   ├── test_sb3_integration.py   # SB3 compatibility tests
+│   └── test_env_sanity.py        # Environment sanity checks
 └── pyproject.toml
 ```
 
@@ -52,13 +55,13 @@ rl-yahtzee/
 
 ```bash
 # Run all tests
-pytest
+uv run pytest
 
 # Run with verbose output
-pytest -v
+uv run pytest -v
 
 # Run specific test file
-pytest tests/test_yahtzee_engine.py
+uv run pytest tests/test_yahtzee_engine.py
 ```
 
 ### Training
@@ -67,13 +70,13 @@ Train a PPO agent on Yahtzee:
 
 ```bash
 # Basic training (1M timesteps)
-python train.py
+uv run train
 
 # Custom training parameters
-python train.py --timesteps 2000000 --lr 3e-4 --ent-coef 0.01 --n-envs 8
+uv run train --timesteps 2000000 --lr 3e-4 --ent-coef 0.01 --n-envs 8
 
 # All available options
-python train.py --help
+uv run train --help
 ```
 
 Training parameters:
@@ -94,13 +97,13 @@ Evaluate a trained model:
 
 ```bash
 # Play 10 games with detailed output
-python eval.py models/ppo_yahtzee/final_model
+uv run eval models/ppo_yahtzee/final_model
 
 # Play 100 games (summary only)
-python eval.py models/ppo_yahtzee/final_model --n-games 100 --quiet
+uv run eval models/ppo_yahtzee/final_model --n-games 100 --quiet
 
 # All available options
-python eval.py --help
+uv run eval --help
 ```
 
 ### Interactive Visualizer
@@ -108,7 +111,7 @@ python eval.py --help
 Launch the Streamlit web app to inspect model behavior in real-time:
 
 ```bash
-streamlit run visualizer.py
+uv run viz
 ```
 
 The visualizer provides:
@@ -138,6 +141,21 @@ The visualizer is perfect for:
 - Debugging policy decisions
 - Exploring edge cases and specific scenarios
 - Analyzing value function predictions
+
+### Hyperparameter Tuning
+
+Run Optuna hyperparameter optimization:
+
+```bash
+# Run 50 trials
+uv run tune
+
+# Custom tuning parameters
+uv run tune --n-trials 100 --timesteps-per-trial 500000
+
+# All available options
+uv run tune --help
+```
 
 ## Environment Details
 
@@ -266,5 +284,5 @@ MIT
 Contributions are welcome! Please ensure all tests pass before submitting a PR:
 
 ```bash
-pytest -v
+uv run pytest -v
 ```

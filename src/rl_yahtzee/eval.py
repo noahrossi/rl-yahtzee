@@ -12,8 +12,8 @@ from rich.panel import Panel
 from rich.progress import track
 import numpy as np
 
-from src.yahtzee_env import YahtzeeEnv
-from src.yahtzee_engine import (
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
+from rl_yahtzee.yahtzee_engine import (
     CATEGORIES,
     format_dice,
     calculate_upper_section_total,
@@ -85,7 +85,7 @@ def format_action_description(action, dice, roll_counter):
     else:  # Roll 3: scoring
         category_name = get_category_name(category_choice)
         category_action = 32 + category_choice
-        from src.yahtzee_engine import calculate_score
+        from rl_yahtzee.yahtzee_engine import calculate_score
         score = calculate_score(dice, category_action)
         return f"[yellow]Scored in '{category_name}'[/yellow]: [green]{score} points[/green]"
 

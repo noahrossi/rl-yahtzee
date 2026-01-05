@@ -20,8 +20,8 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from wandb.integration.sb3 import WandbCallback
 
 import wandb
-from src.dual_head_policy import DualHeadMaskablePolicy
-from src.yahtzee_env import YahtzeeEnv
+from rl_yahtzee.dual_head_policy import DualHeadMaskablePolicy
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 
 class YahtzeeFeatureExtractor(BaseFeaturesExtractor):

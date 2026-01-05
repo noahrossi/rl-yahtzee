@@ -3,7 +3,7 @@ Unit tests for yahtzee_engine.py
 """
 
 import pytest
-from src.yahtzee_engine import (
+from rl_yahtzee.yahtzee_engine import (
     score_upper_section,
     score_three_of_a_kind,
     score_four_of_a_kind,

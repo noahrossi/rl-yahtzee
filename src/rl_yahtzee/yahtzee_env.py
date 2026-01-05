@@ -7,7 +7,7 @@ from gymnasium import spaces
 import numpy as np
 from typing import Dict, Tuple, Any, List, Optional
 
-from src.yahtzee_engine import (
+from rl_yahtzee.yahtzee_engine import (
     calculate_score,
     decode_keep_action,
     decode_keep_action_sorted,
@@ -294,7 +294,7 @@ class YahtzeeEnv(gym.Env):
     def render(self):
         """Render the current state (optional)."""
         if self.render_mode == "human":
-            from src.yahtzee_engine import format_dice, format_scorecard
+            from rl_yahtzee.yahtzee_engine import format_dice, format_scorecard
 
             print(f"\nRoll {self.roll_counter + 1}/3")
             print(f"Dice: {format_dice(self.dice.tolist())}")

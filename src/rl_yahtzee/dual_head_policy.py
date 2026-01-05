@@ -20,7 +20,7 @@ from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 from stable_baselines3.common.type_aliases import Schedule
 from torch import nn
 
-from src.dual_head_distribution import DualHeadMultiCategoricalDistribution
+from rl_yahtzee.dual_head_distribution import DualHeadMultiCategoricalDistribution
 
 
 class DualHeadActionNet(nn.Module):

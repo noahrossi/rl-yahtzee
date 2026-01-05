@@ -5,7 +5,7 @@ Unit tests for yahtzee_env.py
 import pytest
 import numpy as np
 from gymnasium import spaces
-from src.yahtzee_env import YahtzeeEnv
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 
 class TestYahtzeeEnvBasics:
