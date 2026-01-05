@@ -234,6 +234,39 @@ The training script tracks the following metrics in WandB:
 - `game/upper_section_bonus_rate`: % of games earning the +35 bonus
 - `game/invalid_move_rate`: % of games ending in invalid moves
 
+## Results
+
+After hyperparameter tuning with Optuna and ~2M training steps, the agent achieves an average score of **~210 points** per game.
+
+### Best Hyperparameters
+
+| Parameter | Value |
+|-----------|-------|
+| n_steps | 512 |
+| batch_size | 32 |
+| learning_rate | 6.65e-5 |
+| ent_coef | 0.039 |
+| gae_lambda | 0.355 |
+| features_dim | 128 |
+| net_arch_layers | 3 |
+| net_arch_dim | 256 |
+| vf_coef | 0.254 |
+
+To train with these parameters:
+
+```bash
+uv run train --timesteps 2000000 \
+  --n-steps 512 \
+  --batch-size 32 \
+  --lr 6.65e-5 \
+  --ent-coef 0.039 \
+  --gae-lambda 0.355 \
+  --features-dim 128 \
+  --net-arch-layers 3 \
+  --net-arch-dim 256 \
+  --vf-coef 0.254
+```
+
 ## Implementation Notes
 
 ### Design Decisions
