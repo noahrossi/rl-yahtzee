@@ -19,12 +19,13 @@ class DualHeadMultiCategoricalDistribution(MaskableMultiCategoricalDistribution)
     """
     MultiCategorical distribution that only includes active dimensions in log_prob/entropy.
 
-    When a dimension has ALL options masked (e.g., both keep=0 and reroll=1 masked),
-    that dimension is excluded from loss computation entirely. This prevents gradient
-    flow through irrelevant action dimensions.
+    When a dimension has ALL options masked (e.g., every keep-mask pattern masked on
+    Roll 3), that dimension is excluded from loss computation entirely. This prevents
+    gradient flow through irrelevant action dimensions.
 
-    Use case: Yahtzee with separate dice head (Rolls 1-2) and category head (Roll 3).
-    On Roll 3, dice dimensions are fully masked and should not affect the loss.
+    Use case: Yahtzee with separate keep-mask head (Rolls 1-2) and category head
+    (Roll 3). On Roll 3, the keep-mask dimension is fully masked and should not
+    affect the loss.
     """
 
     def __init__(self, action_dims: list[int]):

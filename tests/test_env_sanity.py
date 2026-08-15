@@ -53,9 +53,9 @@ class TestEnvSanity:
         """Test that action space has correct shape."""
         env = YahtzeeEnv()
 
-        # MultiDiscrete([2, 2, 2, 2, 2, 13])
-        assert len(env.action_space.nvec) == 6
-        assert list(env.action_space.nvec) == [2, 2, 2, 2, 2, 13]
+        # MultiDiscrete([32, 13])
+        assert len(env.action_space.nvec) == 2
+        assert list(env.action_space.nvec) == [32, 13]
 
     def test_observation_space_shape(self):
         """Test that observation space has correct shape."""
@@ -71,8 +71,8 @@ class TestEnvSanity:
         env.reset(seed=42)
 
         mask = env.action_masks()
-        # 5 dice * 2 options + 13 categories = 23
-        assert mask.shape == (23,), f"Expected shape (23,), got {mask.shape}"
+        # 32 keep patterns + 13 categories = 45
+        assert mask.shape == (45,), f"Expected shape (45,), got {mask.shape}"
         assert mask.dtype == np.bool_
 
     def test_dice_are_sorted_in_observation(self):
@@ -109,18 +109,17 @@ class TestEnvSanity:
             mask = env.action_masks()
 
             # Build a valid action
-            action = np.zeros(6, dtype=np.int64)
+            action = np.zeros(2, dtype=np.int64)
 
             if env.roll_counter < 2:
-                # Dice phase: pick random valid dice decisions
-                for i in range(5):
-                    action[i] = np.random.randint(0, 2)
-                action[5] = 0  # Doesn't matter, masked
+                # Dice phase: pick a random keep-mask pattern (any is valid)
+                action[0] = np.random.randint(0, 32)
+                action[1] = 0  # Doesn't matter, masked
             else:
                 # Category phase: pick first valid category
                 for i in range(13):
-                    if mask[10 + i]:
-                        action[5] = i
+                    if mask[32 + i]:
+                        action[1] = i
                         break
 
             obs, reward, terminated, truncated, info = env.step(action)

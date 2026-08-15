@@ -301,7 +301,7 @@ class ScenarioEvalCallback(BaseCallback):
 
     def _build_scenario_mask(self) -> np.ndarray:
         """Build action mask for roll 3 with empty scorecard (all categories valid)."""
-        # Roll 3: dice masked (0-9), categories enabled (10-22)
+        # Roll 3: keep patterns masked (0-31), categories enabled (32-44)
         mask = np.zeros(ACTION_MASK_SIZE, dtype=np.bool_)
         mask[MASK_CATEGORY_START:MASK_CATEGORY_END] = True  # All 13 categories available
         return mask
@@ -318,8 +318,8 @@ class ScenarioEvalCallback(BaseCallback):
                 obs_tensor, action_masks=self.scenario_mask
             )
             # For MultiDiscrete, distribution.distributions is a list of MaskableCategorical
-            # Category choice is the 6th dimension (index 5), shape (1, 13)
-            category_probs = distribution.distributions[5].probs[0].cpu().numpy()
+            # Category choice is the 2nd dimension (index 1), shape (1, 13)
+            category_probs = distribution.distributions[1].probs[0].cpu().numpy()
 
         return category_probs
 

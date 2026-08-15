@@ -8,7 +8,7 @@ This project implements a Gymnasium environment for Yahtzee and trains an RL age
 
 ### Key Features
 
-- **Gymnasium Environment**: Custom `YahtzeeEnv` with MultiDiscrete action space (5 dice decisions + 13 category options)
+- **Gymnasium Environment**: Custom `YahtzeeEnv` with MultiDiscrete action space (32 keep-mask patterns + 13 category options)
 - **Dual-Head Policy**: Separate action heads for dice decisions (Rolls 1-2) and category selection (Roll 3) for clean gradient flow
 - **MaskablePPO Training**: Uses SB3-Contrib with action masking and WandB integration for experiment tracking
 - **Interactive Visualizer**: Streamlit web app to inspect model behavior, action probabilities, and value estimates
@@ -163,17 +163,20 @@ uv run tune --help
 
 ## Environment Details
 
-### Action Space: `MultiDiscrete([2, 2, 2, 2, 2, 13])`
+### Action Space: `MultiDiscrete([32, 13])`
 
-The action space has 6 dimensions with **dual-head phase-based behavior**:
+The action space has 2 dimensions with **dual-head phase-based behavior**:
 
-- **Dimensions 0-4**: Binary keep/reroll decision for each die (sorted by value)
-  - 0 = reroll this die
-  - 1 = keep this die
-  - Example: `[1, 1, 0, 0, 0]` = keep the two smallest dice, reroll the rest
+- **Dimension 0**: Keep-mask pattern (32 options = 2⁵ keep/reroll combinations)
+  - A single categorical over all keep patterns of the sorted dice, rather than 5
+    independent keep/reroll Bernoullis. This lets the policy commit to a coherent
+    keep pattern (e.g. "keep the pair *or* the straight draw") instead of being
+    forced into product distributions that smear probability over incoherent blends.
+  - Bit `i` selects whether to keep the `i`-th sorted die (1 = keep, 0 = reroll)
+  - Example: pattern `0b00011` = keep the two smallest dice, reroll the rest
   - **Only active on Rolls 1-2** (masked on Roll 3)
 
-- **Dimension 5**: Category selection (13 options)
+- **Dimension 1**: Category selection (13 options)
   - 0-5: Upper Section (Aces, Twos, Threes, Fours, Fives, Sixes)
   - 6: Three of a Kind
   - 7: Four of a Kind
@@ -213,12 +216,12 @@ All values are normalized to [0, 1] ranges:
 The environment uses **phase-based action masking** with the dual-head architecture:
 
 **Rolls 1-2 (Dice Phase):**
-- Dice decisions (indices 0-9): All enabled (5 dice × 2 options each)
-- Scoring categories (indices 10-22): **All masked**
+- Keep patterns (indices 0-31): All enabled (every keep pattern is legal)
+- Scoring categories (indices 32-44): **All masked**
 
 **Roll 3 (Scoring Phase):**
-- Dice decisions (indices 0-9): **All masked**
-- Scoring categories (indices 10-22): Unfilled categories enabled
+- Keep patterns (indices 0-31): **All masked**
+- Scoring categories (indices 32-44): Unfilled categories enabled
 
 The custom `DualHeadMultiCategoricalDistribution` excludes fully-masked dimensions from log_prob and entropy calculations, ensuring gradients only flow through the active head during training.
 

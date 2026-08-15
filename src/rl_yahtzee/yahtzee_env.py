@@ -31,6 +31,7 @@ from rl_yahtzee.yahtzee_engine import (
     calculate_score,
     check_upper_section_bonus,
     calculate_upper_section_total,
+    decode_keep_action_sorted,
     UPPER_SECTION_BONUS,
     CATEGORIES,
 )
@@ -40,11 +41,12 @@ class YahtzeeEnv(gym.Env):
     """
     Gymnasium environment for Yahtzee with dual-head action space.
 
-    Action Space: MultiDiscrete([2, 2, 2, 2, 2, 13])
-        - Dimensions 0-4: Binary keep/reroll for each sorted die (0=reroll, 1=keep)
-        - Dimension 5: Category selection (0-12 = score in category)
-        - On Rolls 1-2: Only dice decisions active (categories masked)
-        - On Roll 3: Only category selection active (dice decisions masked)
+    Action Space: MultiDiscrete([32, 13])
+        - Dimension 0: Keep-mask pattern (0-31). Bit i selects whether to keep the
+          i-th sorted die (1=keep, 0=reroll); a single categorical over all 32 patterns.
+        - Dimension 1: Category selection (0-12 = score in category)
+        - On Rolls 1-2: Only the keep-mask is active (categories masked)
+        - On Roll 3: Only category selection active (keep-mask masked)
 
     Observation Space: Box(48,) - all dimensions normalized to [-1, 1] or [0, 1]
         - 0-29: Dice (5 x 6 one-hot vectors, sorted smallest to largest)
@@ -64,9 +66,9 @@ class YahtzeeEnv(gym.Env):
     ):
         super().__init__()
 
-        # Action space: MultiDiscrete with 5 binary dice decisions + 13 category choices
-        # Rolls 1-2: Only dice decisions used (categories masked)
-        # Roll 3: Only category selection used (dice masked)
+        # Action space: MultiDiscrete with a 32-way keep-mask head + 13 category choices
+        # Rolls 1-2: Only the keep-mask used (categories masked)
+        # Roll 3: Only category selection used (keep-mask masked)
         self.action_space = spaces.MultiDiscrete(ACTION_SPACE_NVEC)
 
         # Observation space: 48 dimensions, normalized to [-1, 1] or [0, 1]
@@ -192,13 +194,13 @@ class YahtzeeEnv(gym.Env):
         Execute one step in the environment.
 
         Dual-head action space:
-        - Rolls 1-2: Only dice decisions (action[0:5]) are used, auto-advance roll
-        - Roll 3: Only category choice (action[5]) is used, dice decisions ignored
+        - Rolls 1-2: Only the keep-mask (action[0]) is used, auto-advance roll
+        - Roll 3: Only category choice (action[1]) is used, keep-mask ignored
 
         Args:
-            action: np.array of shape (6,) for MultiDiscrete([2,2,2,2,2,13])
-                action[0:5]: dice decisions (0=reroll, 1=keep) - used on Rolls 1-2
-                action[5]: category choice (0-12) - used on Roll 3
+            action: np.array of shape (2,) for MultiDiscrete([32, 13])
+                action[0]: keep-mask pattern (0-31) over sorted dice - used on Rolls 1-2
+                action[1]: category choice (0-12) - used on Roll 3
 
         Returns:
             observation, reward, terminated, truncated, info
@@ -209,16 +211,12 @@ class YahtzeeEnv(gym.Env):
         info = {}
 
         if self.roll_counter < 2:
-            # Rolls 1-2: Process dice decisions, then auto-advance roll
-            dice_decisions = action[0:5]
+            # Rolls 1-2: Process the keep-mask pattern, then auto-advance roll
+            keep_mask = decode_keep_action_sorted(int(action[0]), self.dice.tolist())
 
-            # Sort dice to map decisions to correct positions
-            sorted_indices = np.argsort(self.dice)
-
-            # Apply reroll decisions
-            for sorted_pos in range(NUM_DICE):
-                if dice_decisions[sorted_pos] == 0:  # Reroll this die
-                    original_pos = sorted_indices[sorted_pos]
+            # Reroll every die not kept by the chosen pattern
+            for original_pos in range(NUM_DICE):
+                if not keep_mask[original_pos]:
                     self.dice[original_pos] = self.np_random.integers(1, DICE_FACES + 1)
 
             # Auto-advance to next roll
@@ -230,8 +228,8 @@ class YahtzeeEnv(gym.Env):
             return observation, reward, terminated, truncated, info
 
         else:
-            # Roll 3: Process category selection (dice decisions ignored)
-            category_choice = int(action[5])
+            # Roll 3: Process category selection (keep-mask ignored)
+            category_choice = int(action[1])
 
             # Map category_choice to action index (0 → 32, 1 → 33, ..., 12 → 44)
             category_action = CATEGORY_ACTION_START + category_choice
@@ -280,14 +278,14 @@ class YahtzeeEnv(gym.Env):
         """
         Return flattened action mask for MultiDiscrete space.
 
-        Shape: (23,) = sum([2,2,2,2,2,13])
+        Shape: (45,) = sum([32, 13])
         Layout:
-            - Indices 0-9: Dice decisions (2 options per die × 5 dice)
-            - Indices 10-22: Category selection (13 scoring categories)
+            - Indices 0-31: Keep-mask patterns (one per 2^5 keep/reroll combination)
+            - Indices 32-44: Category selection (13 scoring categories)
 
         Dual-head masking strategy:
-            - Rolls 1-2: Enable dice decisions (0-9), mask ALL categories (10-22)
-            - Roll 3: Mask ALL dice decisions (0-9), enable unfilled categories (10-22)
+            - Rolls 1-2: Enable all keep patterns (0-31), mask ALL categories (32-44)
+            - Roll 3: Mask ALL keep patterns (0-31), enable unfilled categories (32-44)
 
         Returns:
             np.ndarray of shape (ACTION_MASK_SIZE,) with True for valid actions, False for invalid
@@ -295,13 +293,13 @@ class YahtzeeEnv(gym.Env):
         # Initialize all masks to False
         mask = np.zeros(ACTION_MASK_SIZE, dtype=np.bool_)
 
-        if self.roll_counter < 2:  # Rolls 1-2: dice decisions only
-            # Enable all dice decisions (indices 0-9)
+        if self.roll_counter < 2:  # Rolls 1-2: keep-mask only
+            # Every keep pattern is always legal (indices 0-31)
             mask[0:MASK_DICE_END] = True
-            # Categories are masked (indices 10-22 stay False)
+            # Categories are masked (indices 32-44 stay False)
 
         else:  # Roll 3: category selection only
-            # Dice decisions are masked (indices 0-9 stay False)
+            # Keep patterns are masked (indices 0-31 stay False)
             # Enable unfilled scoring categories (indices 10-22)
             for i, category_action in enumerate(range(CATEGORY_ACTION_START, CATEGORY_ACTION_END)):
                 if self.scorecard[category_action] == -1:  # Empty

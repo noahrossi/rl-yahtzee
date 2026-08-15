@@ -251,7 +251,7 @@ def decode_multidiscrete_action(action, dice: list[int]):
     Decode MultiDiscrete action into keep/reroll decisions and category choice.
 
     Args:
-        action: Array-like of shape (6,) from MultiDiscrete([2,2,2,2,2,13])
+        action: Array-like of shape (2,) from MultiDiscrete([32, 13])
         dice: Current dice values (5 integers)
 
     Returns:
@@ -259,16 +259,10 @@ def decode_multidiscrete_action(action, dice: list[int]):
             - keep_mask: Boolean list for original die positions (True=keep, False=reroll)
             - category_action: Integer 32-44 for scoring category
     """
-    dice_decisions = action[0:5]  # Binary: 0=reroll, 1=keep
-    category_choice = int(action[5])  # 0-12 = categories
+    keep_action = int(action[0])  # 0-31 keep-mask pattern over sorted dice
+    category_choice = int(action[1])  # 0-12 = categories
 
-    # Map sorted dice decisions back to original positions
-    sorted_indices = np.argsort(dice)
-    keep_mask = [False] * 5
-    for sorted_pos in range(5):
-        if dice_decisions[sorted_pos] == 1:  # Keep this die
-            original_pos = sorted_indices[sorted_pos]
-            keep_mask[original_pos] = True
+    keep_mask = decode_keep_action_sorted(keep_action, dice)
 
     # Map category choice to action index (0→32, 1→33, ..., 12→44)
     category_action = 32 + category_choice
@@ -295,40 +289,29 @@ def format_multidiscrete_action(action, dice: list[int], roll_counter: int) -> s
     Format a human-readable description of a MultiDiscrete action.
 
     Args:
-        action: Array-like of shape (6,) from MultiDiscrete([2,2,2,2,2,14])
+        action: Array-like of shape (2,) from MultiDiscrete([32, 13])
         dice: Current dice values
         roll_counter: Current roll number (0=Roll 1, 1=Roll 2, 2=Roll 3)
 
     Returns:
         Human-readable string describing the action
     """
-    dice_decisions = action[0:5]
-    category_choice = int(action[5])
+    if roll_counter < 2:  # Rolls 1-2: apply the keep-mask pattern
+        keep_action = int(action[0])
+        sorted_dice = sorted(dice)
+        keep_bits = [(keep_action >> i) & 1 for i in range(NUM_DICE)]
 
-    sorted_dice = sorted(dice)
+        kept_values = [sorted_dice[i] for i in range(NUM_DICE) if keep_bits[i]]
+        reroll_values = [sorted_dice[i] for i in range(NUM_DICE) if not keep_bits[i]]
 
-    # Format dice decisions for rolls 1-2
-    kept_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 1]
-    reroll_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 0]
-
-    if len(reroll_values) == 0:
-        dice_str = "Kept all dice"
-    elif len(kept_values) == 0:
-        dice_str = "Re-rolled all dice"
-    else:
-        dice_str = f"Kept {kept_values}, Re-rolled {reroll_values}"
-
-    if roll_counter < 2:  # Rolls 1-2: can continue or score early
-        if category_choice == 13:
-            # Continue rolling
-            return dice_str
+        if len(reroll_values) == 0:
+            return "Kept all dice"
+        elif len(kept_values) == 0:
+            return "Re-rolled all dice"
         else:
-            # Early scoring
-            category_name = get_category_name(category_choice)
-            category_action = 32 + category_choice
-            score = calculate_score(dice, category_action)
-            return f"{dice_str}, then scored in '{category_name}': {score} points"
+            return f"Kept {kept_values}, Re-rolled {reroll_values}"
     else:  # Roll 3: must score
+        category_choice = int(action[1])
         category_name = get_category_name(category_choice)
         category_action = 32 + category_choice
         score = calculate_score(dice, category_action)

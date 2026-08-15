@@ -14,7 +14,7 @@ class TestYahtzeeEnvBasics:
     def test_env_creation(self):
         env = YahtzeeEnv()
         assert isinstance(env.action_space, spaces.MultiDiscrete)
-        assert env.action_space.nvec.tolist() == [2, 2, 2, 2, 2, 13]
+        assert env.action_space.nvec.tolist() == [32, 13]
         assert env.observation_space.shape == (48,)
 
     def test_reset(self):
@@ -71,8 +71,8 @@ class TestRerollActions:
         # Get initial dice
         initial_dice = env.dice.copy()
 
-        # Re-roll all dice: [0,0,0,0,0] for dice decisions, category ignored on Rolls 1-2
-        action = np.array([0, 0, 0, 0, 0, 0])  # Category value ignored
+        # Re-roll all dice: keep-pattern 0 (keep nothing), category ignored on Rolls 1-2
+        action = np.array([0, 0])  # Category value ignored
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Should not terminate
@@ -91,8 +91,8 @@ class TestRerollActions:
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Do first re-roll
-        action = np.array([0, 0, 0, 0, 0, 0])
+        # Do first re-roll (keep-pattern 0 = reroll all)
+        action = np.array([0, 0])
         env.step(action)
         assert env.roll_counter == 1  # Now on Roll 2
 
@@ -111,8 +111,8 @@ class TestRerollActions:
 
         initial_dice = env.dice.copy()
 
-        # Keep all dice: [1,1,1,1,1] for dice decisions
-        action = np.array([1, 1, 1, 1, 1, 0])  # Category ignored
+        # Keep all dice: keep-pattern 31 (all 5 bits set)
+        action = np.array([31, 0])  # Category ignored
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Dice should not change
@@ -133,7 +133,7 @@ class TestScoringActions:
         env.roll_counter = 2
 
         # Score in Aces (category 0 = action 32)
-        action = np.array([0, 0, 0, 0, 0, 0])  # Dice decisions ignored, category 0
+        action = np.array([0, 0])  # Keep-pattern ignored on Roll 3, category 0
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Should get 3 points (three 1s), reward normalized by /50
@@ -154,7 +154,7 @@ class TestScoringActions:
         # Score in a category
         env.dice = np.array([1, 1, 1, 2, 3])
         env.roll_counter = 2  # Must be on Roll 3
-        action = np.array([0, 0, 0, 0, 0, 0])  # Category 0 = Aces
+        action = np.array([0, 0])  # Category 0 = Aces
         env.step(action)
 
         # Try to score in the same category again
@@ -175,7 +175,7 @@ class TestScoringActions:
         for category_idx in range(13):
             env.dice = np.array([1, 2, 3, 4, 5])
             env.roll_counter = 2  # Must be on Roll 3 to score
-            action = np.array([0, 0, 0, 0, 0, category_idx])
+            action = np.array([0, category_idx])
             obs, reward, terminated, truncated, info = env.step(action)
 
             if category_idx == 12:  # Last category
@@ -203,7 +203,7 @@ class TestScoringActions:
         for category_idx in range(6):  # Upper section categories 0-5
             env.dice = np.array(upper_scores[category_idx])
             env.roll_counter = 2  # Must be on Roll 3 to score
-            action = np.array([0, 0, 0, 0, 0, category_idx])
+            action = np.array([0, category_idx])
             obs, reward, terminated, truncated, info = env.step(action)
 
             # Bonus should be added when we cross the threshold
@@ -384,9 +384,9 @@ class TestActionMasking:
         env.reset(seed=42)
 
         masks = env.action_masks()
-        assert masks.shape == (23,)
-        assert all(masks[0:10])  # Dice decisions enabled
-        assert not any(masks[10:23])  # All categories masked on Roll 1
+        assert masks.shape == (45,)
+        assert all(masks[0:32])  # All keep patterns enabled
+        assert not any(masks[32:45])  # All categories masked on Roll 1
 
     def test_action_masks_roll2(self):
         """Roll 2: dice enabled, categories masked."""
@@ -394,13 +394,13 @@ class TestActionMasking:
         env.reset(seed=42)
 
         # Take one reroll to get to Roll 2
-        action = np.array([0, 0, 0, 0, 0, 0])
+        action = np.array([0, 0])
         env.step(action)
 
         masks = env.action_masks()
-        assert masks.shape == (23,)
-        assert all(masks[0:10])  # Dice decisions enabled
-        assert not any(masks[10:23])  # All categories masked on Roll 2
+        assert masks.shape == (45,)
+        assert all(masks[0:32])  # All keep patterns enabled
+        assert not any(masks[32:45])  # All categories masked on Roll 2
 
     def test_action_masks_roll3(self):
         """Roll 3: dice masked, categories enabled."""
@@ -408,14 +408,14 @@ class TestActionMasking:
         env.reset(seed=42)
 
         # Take two rerolls to get to Roll 3
-        action = np.array([0, 0, 0, 0, 0, 0])
+        action = np.array([0, 0])
         env.step(action)
         env.step(action)
 
         masks = env.action_masks()
-        assert masks.shape == (23,)
-        assert not any(masks[0:10])  # Dice decisions masked
-        assert all(masks[10:23])  # All scoring categories enabled (none filled yet)
+        assert masks.shape == (45,)
+        assert not any(masks[0:32])  # Keep patterns masked
+        assert all(masks[32:45])  # All scoring categories enabled (none filled yet)
 
     def test_action_masks_filled_categories_roll3(self):
         """Test that filled categories are masked on Roll 3."""
@@ -429,15 +429,15 @@ class TestActionMasking:
 
         masks = env.action_masks()
 
-        # Dice decisions should be masked
-        assert not any(masks[0:10])
+        # Keep patterns should be masked
+        assert not any(masks[0:32])
 
-        # Aces (index 10) and Twos (index 11) should be disabled
-        assert not masks[10]
-        assert not masks[11]
+        # Aces (index 32) and Twos (index 33) should be disabled
+        assert not masks[32]
+        assert not masks[33]
 
         # Other categories should be enabled
-        assert all(masks[12:23])
+        assert all(masks[34:45])
 
 
 class TestDualHeadBehavior:
@@ -448,21 +448,21 @@ class TestDualHeadBehavior:
         env = YahtzeeEnv()
         env.reset(seed=42)
 
-        # Roll 1: dice decisions, auto-advance
-        action = np.array([1, 1, 1, 1, 1, 0])  # Keep all, category ignored
+        # Roll 1: keep-pattern 31 (keep all), auto-advance
+        action = np.array([31, 0])  # Keep all, category ignored
         obs, reward, terminated, truncated, info = env.step(action)
         assert reward == 0.0
         assert env.roll_counter == 1  # Now on Roll 2
 
-        # Roll 2: dice decisions, auto-advance
-        action = np.array([0, 0, 0, 0, 0, 0])  # Reroll all, category ignored
+        # Roll 2: keep-pattern 0 (reroll all), auto-advance
+        action = np.array([0, 0])  # Reroll all, category ignored
         obs, reward, terminated, truncated, info = env.step(action)
         assert reward == 0.0
         assert env.roll_counter == 2  # Now on Roll 3
 
         # Roll 3: category selection only
         env.dice = np.array([1, 1, 1, 2, 3])  # Set known dice for testing
-        action = np.array([0, 0, 0, 0, 0, 0])  # Dice ignored, category 0 (Aces)
+        action = np.array([0, 0])  # Keep-pattern ignored, category 0 (Aces)
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Should score 3 for Aces (three 1s)
@@ -482,8 +482,8 @@ class TestDualHeadBehavior:
 
         initial_dice = env.dice.copy()
 
-        # Try to reroll dice on Roll 3 (should be ignored)
-        action = np.array([0, 0, 0, 0, 0, 11])  # Reroll all + Yahtzee category
+        # Try to reroll dice on Roll 3 (keep-pattern should be ignored)
+        action = np.array([0, 11])  # Keep-pattern 0 (ignored) + Yahtzee category
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Should have scored Yahtzee, dice unchanged before scoring
@@ -497,8 +497,8 @@ class TestDualHeadBehavior:
 
         env.dice = np.array([1, 1, 1, 1, 1])  # Yahtzee
 
-        # Try to score on Roll 1 (category should be ignored, only dice applied)
-        action = np.array([1, 1, 1, 1, 1, 11])  # Keep all + Yahtzee category
+        # Try to score on Roll 1 (category should be ignored, only keep-mask applied)
+        action = np.array([31, 11])  # Keep all + Yahtzee category
         obs, reward, terminated, truncated, info = env.step(action)
 
         # Should NOT score - just advance roll
@@ -516,7 +516,7 @@ class TestDualHeadBehavior:
         env.dice = np.array([3, 3, 3, 4, 5])
 
         # Score in Threes (category 2)
-        action = np.array([0, 0, 0, 0, 0, 2])
+        action = np.array([0, 2])
         obs, reward, terminated, truncated, info = env.step(action)
 
         assert reward == 9.0 / 50.0  # Three 3s = 9 points

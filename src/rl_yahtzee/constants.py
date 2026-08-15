@@ -20,12 +20,15 @@ CATEGORY_ACTION_END = 45  # exclusive
 UPPER_SECTION_BONUS_THRESHOLD = 63
 UPPER_SECTION_BONUS_POINTS = 35
 
-# Action space: MultiDiscrete([2, 2, 2, 2, 2, 13])
-# - 5 binary dice decisions (keep/reroll)
+# Action space: MultiDiscrete([32, 13])
+# - 1 keep-mask head: a single categorical over all 2^5 keep/reroll patterns of the
+#   sorted dice (lets the policy commit to a coherent keep pattern instead of 5
+#   independent Bernoullis that can only express product distributions)
 # - 13 category choices
-ACTION_SPACE_NVEC = [2, 2, 2, 2, 2, 13]
-DICE_ACTION_DIM = NUM_DICE * 2  # 10 (5 dice x 2 options each)
-ACTION_MASK_SIZE = sum(ACTION_SPACE_NVEC)  # 23
+NUM_KEEP_PATTERNS = 2 ** NUM_DICE  # 32
+ACTION_SPACE_NVEC = [NUM_KEEP_PATTERNS, NUM_CATEGORIES]
+DICE_ACTION_DIM = NUM_KEEP_PATTERNS  # 32 (single categorical keep-mask head)
+ACTION_MASK_SIZE = sum(ACTION_SPACE_NVEC)  # 45
 
 # Observation space dimensions
 # Layout: 30 (dice one-hot) + 13 (scorecard) + 3 (roll counter) + 1 (bonus) + 1 (turn progress)
@@ -51,9 +54,9 @@ OBS_TURN_PROGRESS_IDX = OBS_BONUS_PROGRESS_IDX + 1  # 47
 
 # Action mask indices
 MASK_DICE_START = 0
-MASK_DICE_END = DICE_ACTION_DIM  # 10
-MASK_CATEGORY_START = MASK_DICE_END  # 10
-MASK_CATEGORY_END = MASK_CATEGORY_START + NUM_CATEGORIES  # 23
+MASK_DICE_END = DICE_ACTION_DIM  # 32
+MASK_CATEGORY_START = MASK_DICE_END  # 32
+MASK_CATEGORY_END = MASK_CATEGORY_START + NUM_CATEGORIES  # 45
 
 # Scoring maximums (for normalization)
 MAX_YAHTZEE_SCORE = 50

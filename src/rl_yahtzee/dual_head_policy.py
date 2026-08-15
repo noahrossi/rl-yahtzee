@@ -2,7 +2,7 @@
 Custom MaskableActorCriticPolicy with separate action heads for dice and category.
 
 This policy has two action heads:
-- Dice head (10 outputs): 5 dice × 2 options each (keep/reroll)
+- Dice head (32 outputs): one categorical over all 2^5 keep/reroll patterns
 - Category head (13 outputs): 13 scoring categories
 
 Only one head is active per step based on game phase, controlled by action masking.
@@ -38,9 +38,9 @@ class DualHeadActionNet(nn.Module):
 
     def forward(self, latent_pi: th.Tensor) -> th.Tensor:
         """Concatenate outputs from both heads."""
-        dice_logits = self.dice_net(latent_pi)  # (batch, 10)
+        dice_logits = self.dice_net(latent_pi)  # (batch, 32)
         category_logits = self.category_net(latent_pi)  # (batch, 13)
-        return th.cat([dice_logits, category_logits], dim=1)  # (batch, 23)
+        return th.cat([dice_logits, category_logits], dim=1)  # (batch, 45)
 
 
 class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
@@ -49,7 +49,7 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
 
     Architecture:
     - Shared feature extractor and MLP backbone
-    - Dice head: Linear(latent_dim, 10) for 5 dice × 2 options
+    - Dice head: Linear(latent_dim, 32) — one categorical over all 2^5 keep patterns
     - Category head: Linear(latent_dim, 13) for 13 categories
     - Value head: Linear(latent_dim, 1)
 
@@ -73,7 +73,7 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         optimizer_kwargs: Optional[dict[str, Any]] = None,
     ):
         # Store action dims before calling super().__init__
-        # Expected action space: MultiDiscrete([2, 2, 2, 2, 2, 13])
+        # Expected action space: MultiDiscrete([32, 13])
         assert isinstance(action_space, spaces.MultiDiscrete), (
             f"DualHeadMaskablePolicy requires MultiDiscrete action space, got {type(action_space)}"
         )
@@ -108,10 +108,10 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         self._build_mlp_extractor()
 
         # Calculate dimensions for each head
-        # Action space: MultiDiscrete([2, 2, 2, 2, 2, 13])
-        # Dice head: first 5 dimensions (2 each) = 10 total
+        # Action space: MultiDiscrete([32, 13])
+        # Dice head: all dims except the last (the 32-way keep-mask) = 32 total
         # Category head: last dimension = 13
-        dice_dim = sum(self.action_dims[:-1])  # 10
+        dice_dim = sum(self.action_dims[:-1])  # 32
         category_dim = self.action_dims[-1]  # 13
 
         # Create separate action heads
@@ -158,5 +158,5 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         Uses combined output from both heads.
         """
         # Get combined logits from both heads
-        action_logits = self.action_net(latent_pi)  # (batch, 23)
+        action_logits = self.action_net(latent_pi)  # (batch, 45)
         return self.action_dist.proba_distribution(action_logits=action_logits)

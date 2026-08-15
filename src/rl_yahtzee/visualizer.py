@@ -34,6 +34,15 @@ from rl_yahtzee.yahtzee_engine import (
 )
 from rl_yahtzee.eval import format_action_description
 from rl_yahtzee.feature_extractor import YahtzeeFeatureExtractor
+from rl_yahtzee.constants import (
+    ACTION_SPACE_NVEC,
+    ACTION_MASK_SIZE,
+    MASK_DICE_END,
+    MASK_CATEGORY_START,
+    CATEGORY_ACTION_START,
+    CATEGORY_ACTION_END,
+    NUM_KEEP_PATTERNS,
+)
 
 
 # =============================================================================
@@ -100,14 +109,14 @@ def load_model(model_path: str) -> MaskablePPO:
             if not isinstance(model.action_space, spaces.MultiDiscrete):
                 st.error(
                     f"❌ **Incompatible Model**: This model was trained with action space type '{action_space_type}'. "
-                    f"The environment now uses MultiDiscrete([2,2,2,2,2,13]). "
+                    f"The environment now uses MultiDiscrete({ACTION_SPACE_NVEC}). "
                     f"Please retrain your model with the new action space."
                 )
                 return None
 
-            if model.action_space.nvec.tolist() != [2, 2, 2, 2, 2, 13]:
+            if model.action_space.nvec.tolist() != list(ACTION_SPACE_NVEC):
                 st.error(
-                    f"❌ **Incompatible Model**: Expected action space MultiDiscrete([2,2,2,2,2,13]), "
+                    f"❌ **Incompatible Model**: Expected action space MultiDiscrete({ACTION_SPACE_NVEC}), "
                     f"but got MultiDiscrete({model.action_space.nvec.tolist()})."
                 )
                 return None
@@ -134,13 +143,15 @@ def get_action_probabilities(
     Args:
         model: Loaded MaskablePPO model
         obs: Observation array (48,)
-        action_masks: Boolean mask array (23,) for MultiDiscrete([2,2,2,2,2,13])
+        action_masks: Boolean mask array (45,) for MultiDiscrete([32, 13])
 
     Returns:
         probs_dict: Dictionary with separate probability distributions:
-            - 'dice': List of 5 arrays, each shape (2,) for reroll/keep probabilities
-            - 'category': Array of shape (13,) for category probabilities (0-12 = scoring categories)
-        recommended_action: Numpy array of shape (6,) with recommended action
+            - 'keep': Array of shape (32,) over keep-mask patterns (sorted-dice bits)
+            - 'dice': List of 5 arrays, each shape (2,) of marginal [reroll, keep] prob
+              per sorted die (derived from 'keep' for the per-die display)
+            - 'category': Array of shape (13,) for category probabilities (0-12)
+        recommended_action: Numpy array of shape (2,) [keep_pattern, category]
     """
     # Convert to tensor and add batch dimension
     obs_tensor = torch.as_tensor(obs).unsqueeze(0).float()
@@ -159,28 +170,31 @@ def get_action_probabilities(
         # For MultiDiscrete, use 'distributions' (plural) attribute
         # For Discrete, use 'distribution' (singular) attribute
         if hasattr(distribution, 'distributions') and distribution.distributions is not None:
-            # MultiDiscrete action space - distribution.distributions is a list of Categoricals
+            # MultiDiscrete([32, 13]): dim 0 = keep-mask head, dim 1 = category head
             probs_dict = {}
+            keep_probs = distribution.distributions[0].probs.cpu().numpy()[0]  # (32,)
+            probs_dict['keep'] = keep_probs
+
+            # Marginal P(keep sorted die i) = sum of pattern probs whose bit i is set
             probs_dict['dice'] = []
             for i in range(5):
-                # Each die has 2 options: reroll, keep
-                die_probs = distribution.distributions[i].probs.cpu().numpy()[0]
-                probs_dict['dice'].append(die_probs)
+                p_keep = float(sum(keep_probs[p] for p in range(NUM_KEEP_PATTERNS) if (p >> i) & 1))
+                probs_dict['dice'].append(np.array([1.0 - p_keep, p_keep]))
 
             # Category has 13 options (0-12 = score in category)
-            probs_dict['category'] = distribution.distributions[5].probs.cpu().numpy()[0]
+            probs_dict['category'] = distribution.distributions[1].probs.cpu().numpy()[0]
         else:
             raise ValueError(
                 "This model was trained with the old Discrete(45) action space. "
-                "The environment now uses MultiDiscrete([2,2,2,2,2,13]). "
+                f"The environment now uses MultiDiscrete({ACTION_SPACE_NVEC}). "
                 "Please retrain your model with the new action space."
             )
 
-    # Get recommended action (highest probability for each dimension)
-    recommended_action = np.zeros(6, dtype=np.int64)
-    for i in range(5):
-        recommended_action[i] = int(np.argmax(probs_dict['dice'][i]))
-    recommended_action[5] = int(np.argmax(probs_dict['category']))
+    # Get recommended action (highest probability for each head)
+    recommended_action = np.array([
+        int(np.argmax(probs_dict['keep'])),
+        int(np.argmax(probs_dict['category'])),
+    ], dtype=np.int64)
 
     return probs_dict, recommended_action
 
@@ -261,29 +275,29 @@ def build_action_masks_from_widgets(
     """
     Build action mask array for MultiDiscrete space matching YahtzeeEnv.action_masks().
 
-    Shape: (23,) = sum([2,2,2,2,2,13])
+    Shape: (45,) = sum([32, 13])
     Layout:
-        - Indices 0-9: Dice decisions (2 options per die × 5 dice)
-        - Indices 10-22: Category selection (13 scoring categories)
+        - Indices 0-31: Keep-mask patterns (2^5 keep/reroll combinations)
+        - Indices 32-44: Category selection (13 scoring categories)
 
     Dual-head masking:
-        - Rolls 1-2: Only dice decisions enabled
+        - Rolls 1-2: Only the keep-mask enabled
         - Roll 3: Only category selection enabled
     """
     # Initialize all masks to False
-    mask = np.zeros(23, dtype=np.bool_)
+    mask = np.zeros(ACTION_MASK_SIZE, dtype=np.bool_)
 
-    if roll_counter < 2:  # Rolls 1-2: dice decisions only
-        # Enable all dice decisions (indices 0-9)
-        mask[0:10] = True
-        # Categories are masked (indices 10-22 stay False)
+    if roll_counter < 2:  # Rolls 1-2: keep-mask only
+        # Every keep pattern is always legal (indices 0-31)
+        mask[0:MASK_DICE_END] = True
+        # Categories are masked (indices 32-44 stay False)
 
     else:  # Roll 3: category selection only
-        # Dice decisions masked (indices 0-9 stay False)
-        # Enable unfilled scoring categories (indices 10-22)
-        for i, category_action in enumerate(range(32, 45)):
+        # Keep patterns masked (indices 0-31 stay False)
+        # Enable unfilled scoring categories (indices 32-44)
+        for i, category_action in enumerate(range(CATEGORY_ACTION_START, CATEGORY_ACTION_END)):
             if scorecard[category_action] == -1:  # Empty
-                mask[10 + i] = True
+                mask[MASK_CATEGORY_START + i] = True
 
     return mask
 
@@ -578,9 +592,9 @@ def render_action_probabilities(
     sorted_dice = sorted(dice)
 
     # Check which phase we're in based on masks (dual-head architecture)
-    # Dice decisions are indices 0-9, categories are indices 10-22
-    dice_active = any(action_masks[0:10])
-    category_active = any(action_masks[10:23])
+    # Keep patterns are indices 0-31, categories are indices 32-44
+    dice_active = any(action_masks[0:MASK_DICE_END])
+    category_active = any(action_masks[MASK_CATEGORY_START:])
 
     if dice_active:
         # Rolls 1-2: Show dice keep/reroll probabilities as stacked bar chart
@@ -619,9 +633,10 @@ def render_action_probabilities(
 
         st.plotly_chart(fig, use_container_width=True)
 
-        # Show recommended dice action
-        kept_dice = [sorted_dice[i] for i in range(5) if recommended_action[i] == 1]
-        rerolled_dice = [sorted_dice[i] for i in range(5) if recommended_action[i] == 0]
+        # Show recommended dice action (decode the recommended keep-mask pattern)
+        rec_keep_bits = [(int(recommended_action[0]) >> i) & 1 for i in range(5)]
+        kept_dice = [sorted_dice[i] for i in range(5) if rec_keep_bits[i]]
+        rerolled_dice = [sorted_dice[i] for i in range(5) if not rec_keep_bits[i]]
         if len(kept_dice) == 0:
             rec_str = "Reroll all dice"
         elif len(rerolled_dice) == 0:
@@ -643,7 +658,7 @@ def render_action_probabilities(
         # Filter to valid categories only (based on masks)
         valid_category_indices = []
         for i in range(13):
-            if action_masks[10 + i]:  # Category i is at index 10+i in flattened mask
+            if action_masks[MASK_CATEGORY_START + i]:  # Category i at index 32+i
                 valid_category_indices.append(i)
 
         valid_labels = [category_labels[i] for i in valid_category_indices]
@@ -655,7 +670,7 @@ def render_action_probabilities(
         sorted_probs = [valid_probs[i] for i in sorted_indices]
 
         # Highlight recommended
-        recommended_cat_idx = int(recommended_action[5])
+        recommended_cat_idx = int(recommended_action[1])
         recommended_cat_name = get_category_name(recommended_cat_idx)
 
         # Color coding: green for recommended, blue for other categories

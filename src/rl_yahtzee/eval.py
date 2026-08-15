@@ -65,16 +65,14 @@ def format_scorecard_table(scorecard, upper_bonus_earned=False):
 
 
 def format_action_description(action, dice, roll_counter):
-    """Format a human-readable description of a MultiDiscrete action."""
-    dice_decisions = action[0:5]
-    category_choice = int(action[5])
+    """Format a human-readable description of a MultiDiscrete([32, 13]) action."""
+    if roll_counter < 2:  # Rolls 1-2: apply the keep-mask pattern
+        keep_action = int(action[0])
+        sorted_dice = sorted(dice)
+        keep_bits = [(keep_action >> i) & 1 for i in range(5)]
 
-    sorted_dice = sorted(dice)
-
-    if roll_counter < 2:  # Rolls 1-2: rerolling
-        # Show which dice to keep
-        kept_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 1]
-        reroll_values = [sorted_dice[i] for i in range(5) if dice_decisions[i] == 0]
+        kept_values = [sorted_dice[i] for i in range(5) if keep_bits[i]]
+        reroll_values = [sorted_dice[i] for i in range(5) if not keep_bits[i]]
 
         if len(reroll_values) == 0:
             return "[yellow]Kept all dice[/yellow]"
@@ -83,6 +81,7 @@ def format_action_description(action, dice, roll_counter):
         else:
             return f"[yellow]Kept {kept_values}, Re-rolled {reroll_values}[/yellow]"
     else:  # Roll 3: scoring
+        category_choice = int(action[1])
         category_name = get_category_name(category_choice)
         category_action = 32 + category_choice
         from rl_yahtzee.yahtzee_engine import calculate_score

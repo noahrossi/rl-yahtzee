@@ -32,13 +32,13 @@ uv run viz
 ### Core Components
 
 **`src/rl_yahtzee/yahtzee_env.py`** - Gymnasium environment with:
-- Action space: `MultiDiscrete([2, 2, 2, 2, 2, 13])` - 5 dice decisions + 13 category options
+- Action space: `MultiDiscrete([32, 13])` - 32 keep-mask patterns + 13 category options
 - Observation space: 48-dim normalized vector (dice one-hot, scorecard availability mask, roll counter, bonus progress)
-- `action_masks()` returns shape (23,) boolean array for MaskablePPO
-- Dual-head behavior: Rolls 1-2 use only dice decisions, Roll 3 uses only category selection
+- `action_masks()` returns shape (45,) boolean array for MaskablePPO
+- Dual-head behavior: Rolls 1-2 use only the keep-mask, Roll 3 uses only category selection
 
 **`src/rl_yahtzee/dual_head_policy.py`** - Custom MaskableActorCriticPolicy with:
-- Separate dice head (10 outputs: 5 dice × 2 options) and category head (13 outputs)
+- Separate dice head (32 outputs: one categorical over all 2^5 keep patterns) and category head (13 outputs)
 - Uses `DualHeadMultiCategoricalDistribution` to exclude masked dimensions from loss
 
 **`src/rl_yahtzee/dual_head_distribution.py`** - Custom distribution that:
@@ -68,7 +68,7 @@ uv run viz
 **`src/rl_yahtzee/visualizer.py`** - Streamlit app (entrypoint: `viz`):
 - Manual mode: construct custom game states
 - Simulation mode: watch model play
-- Requires model with matching action space `[2,2,2,2,2,13]`
+- Requires model with matching action space `[32, 13]`
 
 ### Key Design Patterns
 
