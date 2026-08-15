@@ -209,7 +209,7 @@ All values are normalized to [0, 1] ranges:
 
 - **Scoring**: Points earned for the category scored
 - **Upper Section Bonus**: +35 when upper section sum ≥ 63
-- **Normalization**: Rewards are normalized during training with `VecNormalize`
+- **Normalization**: The environment divides each reward by 50 (the maximum single-category score) before returning it, keeping rewards in roughly [0, 1.7]. No `VecNormalize` wrapper is used.
 
 ### Action Masking
 
@@ -235,11 +235,22 @@ The training script tracks the following metrics in WandB:
 - `rollout/ep_rew_mean`
 
 ### Custom Yahtzee Metrics
-- `game/final_score_mean`: Average Yahtzee score
-- `game/final_score_max`: Best score achieved
-- `game/turns_completed_mean`: Average turns before termination
-- `game/upper_section_bonus_rate`: % of games earning the +35 bonus
-- `game/invalid_move_rate`: % of games ending in invalid moves
+
+Game outcomes, logged every 100 episodes by `YahtzeeMetricsCallback`:
+- `game/final_score_mean` / `game/final_score_std` / `game/final_score_max`: Score over the last 100 episodes
+- `game/upper_section_bonus_rate`: Fraction of games earning the +35 bonus
+- `game/avg_roll_when_scoring`: Average roll number a category is scored on. Constant at 3 under the current action space, which only permits scoring on Roll 3; retained from when early scoring was possible.
+
+Rollout composition, logged by `RolloutYahtzeeCounter`:
+- `rollout/yahtzee_count` / `rollout/yahtzee_rate`: Yahtzee states seen per rollout buffer
+
+Policy probes, logged by `ScenarioEvalCallback`:
+- `scenario/yahtzee_dice_score_yahtzee_prob`: P(score Yahtzee | dice = [1,1,1,1,1], empty scorecard)
+
+Throughput, logged by `ProfilingCallback`:
+- `perf/rollout_time_ms` / `perf/train_time_ms` / `perf/overhead_time_ms` / `perf/total_time_ms`
+- `perf/rollout_pct` / `perf/train_pct` / `perf/overhead_pct`
+- `perf/steps_per_sec`
 
 ## Results
 
@@ -282,7 +293,7 @@ uv run train --timesteps 2000000 \
 2. **Action Masking**: Uses MaskablePPO to efficiently learn by only considering valid actions
 3. **Sorted Dice**: Dice are sorted and one-hot encoded for permutation invariance
 4. **Gamma = 1.0**: Yahtzee is a finite-horizon game, so we use no discounting
-5. **Reward Normalization**: VecNormalize is used to stabilize training
+5. **Reward Normalization**: Rewards are scaled by 1/50 inside the environment to keep the value function's targets small
 6. **High Entropy Coefficient**: Set to 0.01 to encourage exploration of the large action space
 7. **Custom Feature Extractor**: YahtzeeFeatureExtractor processes the 48-dim observation
 
