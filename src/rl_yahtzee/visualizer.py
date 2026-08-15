@@ -10,72 +10,65 @@ Features:
 """
 
 # Standard library
-from typing import Optional
 from pathlib import Path
+
+import numpy as np
+import plotly.graph_objects as go
 
 # Third-party
 import streamlit as st
-import numpy as np
 import torch
-import plotly.graph_objects as go
-import pandas as pd
 
 # Stable Baselines
 from sb3_contrib import MaskablePPO
 
-# Project imports
-from rl_yahtzee.yahtzee_env import YahtzeeEnv
-from rl_yahtzee.yahtzee_engine import (
-    CATEGORIES,
-    calculate_upper_section_total,
-    UPPER_SECTION_BONUS,
-    decode_keep_action_sorted,
-    calculate_score,
-)
-from rl_yahtzee.eval import format_action_description
-from rl_yahtzee.feature_extractor import YahtzeeFeatureExtractor
 from rl_yahtzee.constants import (
     ACTION_SPACE_NVEC,
-    MASK_DICE_END,
     MASK_CATEGORY_START,
+    MASK_DICE_END,
     NUM_KEEP_PATTERNS,
 )
+from rl_yahtzee.yahtzee_engine import (
+    CATEGORIES,
+    UPPER_SECTION_BONUS,
+    calculate_upper_section_total,
+)
 
+# Project imports
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 # =============================================================================
 # SESSION STATE INITIALIZATION
 # =============================================================================
 
+
 def initialize_session_state():
     """Initialize all session state variables on first run."""
     defaults = {
         # Model state
-        'model_loaded': False,
-        'model': None,
-        'model_path': None,
-
+        "model_loaded": False,
+        "model": None,
+        "model_path": None,
         # Mode state
-        'mode': 'Manual Mode',
-
+        "mode": "Manual Mode",
         # Manual mode state
-        'manual_dice': [1, 1, 1, 1, 1],
-        'manual_scorecard': {i: -1 for i in range(32, 45)},
-        'manual_roll_counter': 0,
-        'manual_turns_completed': 0,
-
+        "manual_dice": [1, 1, 1, 1, 1],
+        "manual_scorecard": {i: -1 for i in range(32, 45)},
+        "manual_roll_counter": 0,
+        "manual_turns_completed": 0,
         # Simulation mode state
-        'env': None,
-        'sim_obs': None,
-        'sim_info': None,
-        'sim_done': False,
-        'sim_history': [],
-        'sim_step_count': 0,
-
+        "env": None,
+        "sim_obs": None,
+        "sim_info": None,
+        "sim_done": False,
+        "sim_history": [],
+        "sim_step_count": 0,
+        "sim_deterministic": True,
         # Model outputs (shared)
-        'action_probs': None,
-        'action_masks': None,
-        'value_estimate': None,
-        'recommended_action': None,
+        "action_probs": None,
+        "action_masks": None,
+        "value_estimate": None,
+        "recommended_action": None,
     }
 
     for key, value in defaults.items():
@@ -87,13 +80,14 @@ def initialize_session_state():
 # MODEL UTILITIES
 # =============================================================================
 
+
 def load_model(model_path: str) -> MaskablePPO:
     """Load model with caching in session state."""
-    if st.session_state.get('model_path') == model_path and st.session_state.model is not None:
+    if st.session_state.get("model_path") == model_path and st.session_state.model is not None:
         # Already loaded
         return st.session_state.model
 
-    with st.spinner('Loading model...'):
+    with st.spinner("Loading model..."):
         try:
             model = MaskablePPO.load(model_path)
 
@@ -105,7 +99,8 @@ def load_model(model_path: str) -> MaskablePPO:
 
             if not isinstance(model.action_space, spaces.MultiDiscrete):
                 st.error(
-                    f"❌ **Incompatible Model**: This model was trained with action space type '{action_space_type}'. "
+                    f"❌ **Incompatible Model**: This model was trained with action "
+                    f"space type '{action_space_type}'. "
                     f"The environment now uses MultiDiscrete({ACTION_SPACE_NVEC}). "
                     f"Please retrain your model with the new action space."
                 )
@@ -113,7 +108,8 @@ def load_model(model_path: str) -> MaskablePPO:
 
             if model.action_space.nvec.tolist() != list(ACTION_SPACE_NVEC):
                 st.error(
-                    f"❌ **Incompatible Model**: Expected action space MultiDiscrete({ACTION_SPACE_NVEC}), "
+                    f"❌ **Incompatible Model**: Expected action space "
+                    f"MultiDiscrete({ACTION_SPACE_NVEC}), "
                     f"but got MultiDiscrete({model.action_space.nvec.tolist()})."
                 )
                 return None
@@ -121,18 +117,16 @@ def load_model(model_path: str) -> MaskablePPO:
             st.session_state.model = model
             st.session_state.model_path = model_path
             st.session_state.model_loaded = True
-            st.success(f'✅ Model loaded: {Path(model_path).name}')
+            st.success(f"✅ Model loaded: {Path(model_path).name}")
             return model
 
         except Exception as e:
-            st.error(f"❌ **Error loading model**: {str(e)}")
+            st.error(f"❌ **Error loading model**: {e!s}")
             return None
 
 
 def get_action_probabilities(
-    model: MaskablePPO,
-    obs: np.ndarray,
-    action_masks: np.ndarray
+    model: MaskablePPO, obs: np.ndarray, action_masks: np.ndarray
 ) -> tuple[dict, np.ndarray]:
     """
     Extract action probabilities from policy network for MultiDiscrete action space.
@@ -159,27 +153,24 @@ def get_action_probabilities(
     # Get distribution from policy
     with torch.no_grad():
         # Access the policy's distribution (must pass action_masks for MaskablePPO)
-        distribution = model.policy.get_distribution(
-            obs_tensor,
-            action_masks=action_masks_tensor
-        )
+        distribution = model.policy.get_distribution(obs_tensor, action_masks=action_masks_tensor)
 
         # For MultiDiscrete, use 'distributions' (plural) attribute
         # For Discrete, use 'distribution' (singular) attribute
-        if hasattr(distribution, 'distributions') and distribution.distributions is not None:
+        if hasattr(distribution, "distributions") and distribution.distributions is not None:
             # MultiDiscrete([32, 13]): dim 0 = keep-mask head, dim 1 = category head
             probs_dict = {}
             keep_probs = distribution.distributions[0].probs.cpu().numpy()[0]  # (32,)
-            probs_dict['keep'] = keep_probs
+            probs_dict["keep"] = keep_probs
 
             # Marginal P(keep sorted die i) = sum of pattern probs whose bit i is set
-            probs_dict['dice'] = []
+            probs_dict["dice"] = []
             for i in range(5):
                 p_keep = float(sum(keep_probs[p] for p in range(NUM_KEEP_PATTERNS) if (p >> i) & 1))
-                probs_dict['dice'].append(np.array([1.0 - p_keep, p_keep]))
+                probs_dict["dice"].append(np.array([1.0 - p_keep, p_keep]))
 
             # Category has 13 options (0-12 = score in category)
-            probs_dict['category'] = distribution.distributions[1].probs.cpu().numpy()[0]
+            probs_dict["category"] = distribution.distributions[1].probs.cpu().numpy()[0]
         else:
             raise ValueError(
                 "This model was trained with the old Discrete(45) action space. "
@@ -188,18 +179,18 @@ def get_action_probabilities(
             )
 
     # Get recommended action (highest probability for each head)
-    recommended_action = np.array([
-        int(np.argmax(probs_dict['keep'])),
-        int(np.argmax(probs_dict['category'])),
-    ], dtype=np.int64)
+    recommended_action = np.array(
+        [
+            int(np.argmax(probs_dict["keep"])),
+            int(np.argmax(probs_dict["category"])),
+        ],
+        dtype=np.int64,
+    )
 
     return probs_dict, recommended_action
 
 
-def get_value_estimate(
-    model: MaskablePPO,
-    obs: np.ndarray
-) -> float:
+def get_value_estimate(model: MaskablePPO, obs: np.ndarray) -> float:
     """
     Extract value estimate from value network.
 
@@ -218,10 +209,7 @@ def get_value_estimate(
         value = model.policy.predict_values(obs_tensor)
         # Handle different possible tensor shapes
         value_np = value.cpu().numpy()
-        if value_np.ndim == 0:
-            value_scalar = float(value_np)
-        else:
-            value_scalar = float(value_np.flatten()[0])
+        value_scalar = float(value_np) if value_np.ndim == 0 else float(value_np.flatten()[0])
 
     return value_scalar
 
@@ -230,11 +218,9 @@ def get_value_estimate(
 # MANUAL MODE
 # =============================================================================
 
+
 def build_observation_and_masks(
-    dice_values: list[int],
-    scorecard: dict[int, int],
-    roll_counter: int,
-    turns_completed: int
+    dice_values: list[int], scorecard: dict[int, int], roll_counter: int, turns_completed: int
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Build the observation and action mask for a manually constructed state.
@@ -258,11 +244,11 @@ def render_manual_mode():
         dice_values = []
         for i in range(5):
             die_value = st.number_input(
-                f"Die {i+1}",
+                f"Die {i + 1}",
                 min_value=1,
                 max_value=6,
                 value=st.session_state.manual_dice[i],
-                key=f"manual_die_{i}"
+                key=f"manual_die_{i}",
             )
             dice_values.append(int(die_value))
 
@@ -287,7 +273,7 @@ def render_manual_mode():
             "Current Roll",
             roll_options,
             index=st.session_state.manual_roll_counter,
-            key="manual_roll_radio"
+            key="manual_roll_radio",
         )
         st.session_state.manual_roll_counter = roll_options.index(roll_selection)
 
@@ -296,14 +282,17 @@ def render_manual_mode():
             min_value=0,
             max_value=13,
             value=st.session_state.manual_turns_completed,
-            key="manual_turns_input"
+            key="manual_turns_input",
         )
         st.session_state.manual_turns_completed = int(turns_completed)
 
         # Validation
         filled_categories = sum(1 for v in st.session_state.manual_scorecard.values() if v != -1)
         if filled_categories != turns_completed:
-            st.warning(f"⚠️ Scorecard has {filled_categories} filled categories but turns completed is {turns_completed}")
+            st.warning(
+                f"⚠️ Scorecard has {filled_categories} filled categories "
+                f"but turns completed is {turns_completed}"
+            )
 
     st.subheader("Scorecard Configuration")
 
@@ -317,9 +306,7 @@ def render_manual_mode():
             current_score = st.session_state.manual_scorecard[action]
 
             is_filled = st.checkbox(
-                f"{category_name}",
-                value=(current_score != -1),
-                key=f"manual_filled_{action}"
+                f"{category_name}", value=(current_score != -1), key=f"manual_filled_{action}"
             )
 
             if is_filled:
@@ -329,7 +316,7 @@ def render_manual_mode():
                     max_value=50,
                     value=max(0, current_score),
                     key=f"manual_score_{action}",
-                    label_visibility="collapsed"
+                    label_visibility="collapsed",
                 )
                 st.session_state.manual_scorecard[action] = int(score)
             else:
@@ -342,9 +329,7 @@ def render_manual_mode():
             current_score = st.session_state.manual_scorecard[action]
 
             is_filled = st.checkbox(
-                f"{category_name}",
-                value=(current_score != -1),
-                key=f"manual_filled_{action}"
+                f"{category_name}", value=(current_score != -1), key=f"manual_filled_{action}"
             )
 
             if is_filled:
@@ -354,7 +339,7 @@ def render_manual_mode():
                     max_value=50,
                     value=max(0, current_score),
                     key=f"manual_score_{action}",
-                    label_visibility="collapsed"
+                    label_visibility="collapsed",
                 )
                 st.session_state.manual_scorecard[action] = int(score)
             else:
@@ -365,18 +350,18 @@ def render_manual_mode():
         st.session_state.manual_dice,
         st.session_state.manual_scorecard,
         st.session_state.manual_roll_counter,
-        st.session_state.manual_turns_completed
+        st.session_state.manual_turns_completed,
     )
 
     # Show observation details
     with st.expander("View Raw Observation Vector"):
         st.text(f"Shape: {obs.shape}")
-        st.text(f"Observation vector (48 dimensions):")
+        st.text("Observation vector (48 dimensions):")
         for i, val in enumerate(obs):
             if i < 30:
                 die_idx = i // 6
                 face_value = (i % 6) + 1
-                st.text(f"  [{i}] Die {die_idx+1} (face={face_value}): {val:.3f}")
+                st.text(f"  [{i}] Die {die_idx + 1} (face={face_value}): {val:.3f}")
             elif i < 43:
                 cat_idx = i - 30 + 32
                 st.text(f"  [{i}] {CATEGORIES[cat_idx]}: {val:.3f}")
@@ -396,6 +381,7 @@ def render_manual_mode():
 # SIMULATION MODE
 # =============================================================================
 
+
 def initialize_simulation() -> tuple[YahtzeeEnv, np.ndarray, dict]:
     """Create environment and reset for new game."""
     env = YahtzeeEnv()
@@ -404,9 +390,7 @@ def initialize_simulation() -> tuple[YahtzeeEnv, np.ndarray, dict]:
 
 
 def step_simulation(
-    env: YahtzeeEnv,
-    model: MaskablePPO,
-    deterministic: bool = True
+    env: YahtzeeEnv, model: MaskablePPO, deterministic: bool = True
 ) -> tuple[np.ndarray, int, float, bool, dict]:
     """
     Take one step in simulation using model's policy.
@@ -416,11 +400,7 @@ def step_simulation(
     action_masks = env.action_masks()
 
     # Get action from model
-    action, _states = model.predict(
-        obs,
-        deterministic=deterministic,
-        action_masks=action_masks
-    )
+    action, _states = model.predict(obs, deterministic=deterministic, action_masks=action_masks)
 
     # Take step
     next_obs, reward, terminated, truncated, info = env.step(action)
@@ -451,30 +431,43 @@ def render_simulation_mode():
             st.rerun()
 
     with col2:
-        if st.button("➡️ Take One Step", disabled=st.session_state.sim_done or st.session_state.env is None):
-            if st.session_state.env is not None and not st.session_state.sim_done:
-                next_obs, action, reward, done, info = step_simulation(
-                    st.session_state.env,
-                    st.session_state.model
-                )
+        if (
+            st.button(
+                "➡️ Take One Step",
+                disabled=st.session_state.sim_done or st.session_state.env is None,
+            )
+            and st.session_state.env is not None
+            and not st.session_state.sim_done
+        ):
+            next_obs, action, reward, done, info = step_simulation(
+                st.session_state.env,
+                st.session_state.model,
+                deterministic=st.session_state.sim_deterministic,
+            )
 
-                # Save to history
-                st.session_state.sim_history.append({
-                    'step': st.session_state.sim_step_count,
-                    'dice': st.session_state.sim_info['dice'].tolist(),
-                    'action': action,
-                    'reward': reward,
-                    'roll_num': st.session_state.sim_info['roll_counter'],
-                })
+            # Save to history
+            st.session_state.sim_history.append(
+                {
+                    "step": st.session_state.sim_step_count,
+                    "dice": st.session_state.sim_info["dice"].tolist(),
+                    "action": action,
+                    "reward": reward,
+                    "roll_num": st.session_state.sim_info["roll_counter"],
+                }
+            )
 
-                st.session_state.sim_obs = next_obs
-                st.session_state.sim_info = info
-                st.session_state.sim_done = done
-                st.session_state.sim_step_count += 1
-                st.rerun()
+            st.session_state.sim_obs = next_obs
+            st.session_state.sim_info = info
+            st.session_state.sim_done = done
+            st.session_state.sim_step_count += 1
+            st.rerun()
 
     with col3:
-        deterministic = st.checkbox("Deterministic", value=True, help="Use deterministic policy (greedy action selection)")
+        st.checkbox(
+            "Deterministic",
+            key="sim_deterministic",
+            help="Use deterministic policy (greedy action selection)",
+        )
 
     # Display current game state
     if st.session_state.env is not None and st.session_state.sim_obs is not None:
@@ -489,19 +482,20 @@ def render_simulation_mode():
         if st.session_state.sim_history:
             with st.expander(f"Game History ({len(st.session_state.sim_history)} steps)"):
                 for entry in st.session_state.sim_history:
-                    dice = entry['dice']
-                    action = entry['action']
-                    reward = entry['reward']
-                    roll_num = entry['roll_num']
+                    dice = entry["dice"]
+                    action = entry["action"]
+                    reward = entry["reward"]
+                    roll_num = entry["roll_num"]
 
                     # Format action description for MultiDiscrete
                     from rl_yahtzee.yahtzee_engine import format_multidiscrete_action
+
                     # roll_num is 1-indexed, convert to 0-indexed roll_counter
                     action_desc = format_multidiscrete_action(action, dice, roll_num - 1)
                     if reward > 0:
                         action_desc += f" (Reward: {reward})"
 
-                    st.text(f"Step {entry['step']+1} - Roll {roll_num}/3: {dice} → {action_desc}")
+                    st.text(f"Step {entry['step'] + 1} - Roll {roll_num}/3: {dice} → {action_desc}")
 
         # Return current observation and masks for model inference
         action_masks = st.session_state.env.action_masks()
@@ -514,11 +508,9 @@ def render_simulation_mode():
 # VISUALIZATION COMPONENTS
 # =============================================================================
 
+
 def render_action_probabilities(
-    probs_dict: dict,
-    action_masks: np.ndarray,
-    recommended_action: np.ndarray,
-    dice: list[int]
+    probs_dict: dict, action_masks: np.ndarray, recommended_action: np.ndarray, dice: list[int]
 ):
     """
     Display action probabilities for MultiDiscrete action space.
@@ -540,35 +532,39 @@ def render_action_probabilities(
         # Rolls 1-2: Show dice keep/reroll probabilities as stacked bar chart
         fig = go.Figure()
 
-        positions = [f"Die #{i+1} (value: {sorted_dice[i]})" for i in range(5)]
-        reroll_probs = [probs_dict['dice'][i][0] for i in range(5)]
-        keep_probs = [probs_dict['dice'][i][1] for i in range(5)]
+        positions = [f"Die #{i + 1} (value: {sorted_dice[i]})" for i in range(5)]
+        reroll_probs = [probs_dict["dice"][i][0] for i in range(5)]
+        keep_probs = [probs_dict["dice"][i][1] for i in range(5)]
 
-        fig.add_trace(go.Bar(
-            name='Reroll',
-            x=positions,
-            y=reroll_probs,
-            marker_color='lightcoral',
-            text=[f"{p:.1%}" for p in reroll_probs],
-            textposition='inside'
-        ))
+        fig.add_trace(
+            go.Bar(
+                name="Reroll",
+                x=positions,
+                y=reroll_probs,
+                marker_color="lightcoral",
+                text=[f"{p:.1%}" for p in reroll_probs],
+                textposition="inside",
+            )
+        )
 
-        fig.add_trace(go.Bar(
-            name='Keep',
-            x=positions,
-            y=keep_probs,
-            marker_color='lightgreen',
-            text=[f"{p:.1%}" for p in keep_probs],
-            textposition='inside'
-        ))
+        fig.add_trace(
+            go.Bar(
+                name="Keep",
+                x=positions,
+                y=keep_probs,
+                marker_color="lightgreen",
+                text=[f"{p:.1%}" for p in keep_probs],
+                textposition="inside",
+            )
+        )
 
         fig.update_layout(
-            barmode='stack',
+            barmode="stack",
             title="Dice Decision Probabilities",
             xaxis_title="Die (sorted position)",
             yaxis_title="Probability",
             height=400,
-            yaxis_range=[0, 1]
+            yaxis_range=[0, 1],
         )
 
         st.plotly_chart(fig, use_container_width=True)
@@ -593,7 +589,7 @@ def render_action_probabilities(
 
         # Create category labels and probabilities (13 categories)
         category_labels = [get_category_name(i) for i in range(13)]
-        category_probs = probs_dict['category']
+        category_probs = probs_dict["category"]
 
         # Filter to valid categories only (based on masks)
         valid_category_indices = []
@@ -617,27 +613,29 @@ def render_action_probabilities(
         colors = []
         for label in sorted_labels:
             if label == recommended_cat_name:
-                colors.append('lightgreen')
+                colors.append("lightgreen")
             else:
-                colors.append('lightblue')
+                colors.append("lightblue")
 
         # Create bar chart
-        fig = go.Figure(data=[
-            go.Bar(
-                x=sorted_labels,
-                y=sorted_probs,
-                marker_color=colors,
-                text=[f"{p:.1%}" for p in sorted_probs],
-                textposition='outside'
-            )
-        ])
+        fig = go.Figure(
+            data=[
+                go.Bar(
+                    x=sorted_labels,
+                    y=sorted_probs,
+                    marker_color=colors,
+                    text=[f"{p:.1%}" for p in sorted_probs],
+                    textposition="outside",
+                )
+            ]
+        )
 
         fig.update_layout(
             title="Category Selection Probabilities",
             xaxis_title="Category",
             yaxis_title="Probability",
             yaxis_range=[0, max(sorted_probs) * 1.2] if len(sorted_probs) > 0 else [0, 1],
-            height=400
+            height=400,
         )
 
         st.plotly_chart(fig, use_container_width=True)
@@ -645,9 +643,13 @@ def render_action_probabilities(
         # Show recommended action
         recommended_prob = category_probs[recommended_cat_idx]
         from rl_yahtzee.yahtzee_engine import calculate_score
+
         category_action = 32 + recommended_cat_idx
         score = calculate_score(dice, category_action)
-        st.info(f"🎯 **Recommended Category:** {recommended_cat_name} ({recommended_prob:.1%}) - would score {score} points")
+        st.info(
+            f"🎯 **Recommended Category:** {recommended_cat_name} "
+            f"({recommended_prob:.1%}) - would score {score} points"
+        )
 
 
 def render_value_estimate(value: float):
@@ -657,14 +659,13 @@ def render_value_estimate(value: float):
     st.metric(
         label="Expected State Value",
         value=f"{value:.2f}",
-        help="Expected cumulative reward from this state according to the value network (normalized)"
+        help=(
+            "Expected cumulative reward from this state according to the value network (normalized)"
+        ),
     )
 
 
-def render_scorecard_table(
-    scorecard: dict[int, int],
-    upper_bonus_earned: bool = False
-):
+def render_scorecard_table(scorecard: dict[int, int], upper_bonus_earned: bool = False):
     """Render scorecard as Streamlit table."""
     st.subheader("Scorecard")
 
@@ -710,14 +711,7 @@ def render_dice(dice: list[int]):
     st.subheader("Current Dice")
 
     # Dice emoji mapping
-    dice_emoji = {
-        1: "⚀",
-        2: "⚁",
-        3: "⚂",
-        4: "⚃",
-        5: "⚄",
-        6: "⚅"
-    }
+    dice_emoji = {1: "⚀", 2: "⚁", 3: "⚂", 4: "⚃", 5: "⚄", 6: "⚅"}
 
     # Use columns for horizontal layout
     cols = st.columns(5)
@@ -725,14 +719,15 @@ def render_dice(dice: list[int]):
         with cols[i]:
             st.markdown(
                 f"<div style='text-align: center; font-size: 48px;'>{dice_emoji[die_value]}</div>",
-                unsafe_allow_html=True
+                unsafe_allow_html=True,
             )
-            st.caption(f"Die {i+1}", help=None)
+            st.caption(f"Die {i + 1}", help=None)
 
 
 # =============================================================================
 # MAIN APP
 # =============================================================================
+
 
 def render_sidebar():
     """Render sidebar with model loading and mode selection."""
@@ -743,9 +738,7 @@ def render_sidebar():
 
         # File uploader for .zip files
         uploaded_file = st.file_uploader(
-            "Upload model (.zip file)",
-            type=['zip'],
-            help="Select a trained MaskablePPO model"
+            "Upload model (.zip file)", type=["zip"], help="Select a trained MaskablePPO model"
         )
 
         if uploaded_file is not None:
@@ -777,7 +770,7 @@ def render_sidebar():
             "Select mode",
             ["Manual Mode", "Simulation Mode"],
             index=0 if st.session_state.mode == "Manual Mode" else 1,
-            label_visibility="collapsed"
+            label_visibility="collapsed",
         )
         st.session_state.mode = mode
 
@@ -793,7 +786,7 @@ def main():
         page_title="Yahtzee RL Visualizer",
         page_icon="🎲",
         layout="wide",
-        initial_sidebar_state="expanded"
+        initial_sidebar_state="expanded",
     )
 
     # Initialize session state
@@ -812,13 +805,11 @@ def main():
             try:
                 # Get model outputs
                 probs, recommended_action = get_action_probabilities(
-                    st.session_state.model,
-                    obs,
-                    action_masks
+                    st.session_state.model, obs, action_masks
                 )
                 value = get_value_estimate(st.session_state.model, obs)
             except ValueError as e:
-                st.error(f"❌ {str(e)}")
+                st.error(f"❌ {e!s}")
                 st.session_state.model_loaded = False
                 st.session_state.model = None
                 return
@@ -827,7 +818,9 @@ def main():
             col1, col2 = st.columns([2, 1])
 
             with col1:
-                render_action_probabilities(probs, action_masks, recommended_action, st.session_state.manual_dice)
+                render_action_probabilities(
+                    probs, action_masks, recommended_action, st.session_state.manual_dice
+                )
 
             with col2:
                 render_dice(st.session_state.manual_dice)
@@ -849,13 +842,11 @@ def main():
             try:
                 # Get model outputs
                 probs, recommended_action = get_action_probabilities(
-                    st.session_state.model,
-                    obs,
-                    action_masks
+                    st.session_state.model, obs, action_masks
                 )
                 value = get_value_estimate(st.session_state.model, obs)
             except ValueError as e:
-                st.error(f"❌ {str(e)}")
+                st.error(f"❌ {e!s}")
                 st.session_state.model_loaded = False
                 st.session_state.model = None
                 return
@@ -864,31 +855,37 @@ def main():
             col1, col2 = st.columns([2, 1])
 
             with col1:
-                render_action_probabilities(probs, action_masks, recommended_action, st.session_state.sim_info['dice'].tolist())
+                render_action_probabilities(
+                    probs,
+                    action_masks,
+                    recommended_action,
+                    st.session_state.sim_info["dice"].tolist(),
+                )
 
             with col2:
-                render_dice(st.session_state.sim_info['dice'].tolist())
+                render_dice(st.session_state.sim_info["dice"].tolist())
                 render_value_estimate(value)
 
             st.divider()
 
             # Display scorecard
             render_scorecard_table(
-                st.session_state.sim_info['scorecard'],
-                st.session_state.sim_info['upper_bonus_earned']
+                st.session_state.sim_info["scorecard"],
+                st.session_state.sim_info["upper_bonus_earned"],
             )
 
 
 def run_cli():
     """CLI entrypoint that runs the visualizer via streamlit."""
     import sys
+
     from streamlit.web.cli import main as st_main
 
     # Get the path to this file
     visualizer_path = Path(__file__).resolve()
 
     # Run streamlit with this file
-    sys.argv = ["streamlit", "run", str(visualizer_path)] + sys.argv[1:]
+    sys.argv = ["streamlit", "run", str(visualizer_path), *sys.argv[1:]]
     st_main()
 
 

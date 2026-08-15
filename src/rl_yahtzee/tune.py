@@ -68,7 +68,7 @@ def objective(trial: optuna.Trial, config: dict[str, Any]) -> float:
 
     # 3. Train model with suggested hyperparameters
     try:
-        model = train(
+        train(
             total_timesteps=config["timesteps_per_trial"],
             learning_rate=learning_rate,
             batch_size=batch_size,
@@ -89,19 +89,15 @@ def objective(trial: optuna.Trial, config: dict[str, Any]) -> float:
         console.print(f"[yellow]Trial {trial.number} pruned[/yellow]")
         raise  # Re-raise for Optuna to handle
     except Exception as e:
-        console.print(
-            f"[bold red]Trial {trial.number} failed during training:[/bold red]"
-        )
-        console.print(f"[red]{type(e).__name__}: {str(e)}[/red]")
+        console.print(f"[bold red]Trial {trial.number} failed during training:[/bold red]")
+        console.print(f"[red]{type(e).__name__}: {e!s}[/red]")
         console.print(f"[red]{traceback.format_exc()}[/red]")
         return -1000.0  # Return worst possible score
 
     # 4. Evaluate the trained model
     model_path = f"{trial_save_path}/final_model"
     try:
-        stats = evaluate(
-            model_path=model_path, n_games=config["eval_games"], verbose=False
-        )
+        stats = evaluate(model_path=model_path, n_games=config["eval_games"], verbose=False)
         mean_score = float(stats["mean_score"])
 
         # 5. Log additional metrics to trial (convert NumPy types to Python types)
@@ -118,10 +114,8 @@ def objective(trial: optuna.Trial, config: dict[str, Any]) -> float:
         return mean_score
 
     except Exception as e:
-        console.print(
-            f"[bold red]Trial {trial.number} failed during evaluation:[/bold red]"
-        )
-        console.print(f"[red]{type(e).__name__}: {str(e)}[/red]")
+        console.print(f"[bold red]Trial {trial.number} failed during evaluation:[/bold red]")
+        console.print(f"[red]{type(e).__name__}: {e!s}[/red]")
         console.print(f"[red]Model path attempted: {model_path}[/red]")
         console.print(f"[red]{traceback.format_exc()}[/red]")
         return -1000.0
@@ -210,9 +204,7 @@ def create_visualizations(study: optuna.Study, config: dict[str, Any]):
         fig = vis.plot_param_importances(study)
         fig.write_html(plots_dir / "param_importances.html")
     except Exception:
-        console.print(
-            "[yellow]Skipping parameter importances (need more trials)[/yellow]"
-        )
+        console.print("[yellow]Skipping parameter importances (need more trials)[/yellow]")
 
     # Parallel coordinate plot
     fig = vis.plot_parallel_coordinate(study)

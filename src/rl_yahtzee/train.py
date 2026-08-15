@@ -3,7 +3,6 @@ Training script for Yahtzee RL agent using PPO and WandB.
 """
 
 import argparse
-from typing import Optional
 
 import optuna
 import torch as th
@@ -15,11 +14,11 @@ from wandb.integration.sb3 import WandbCallback
 
 import wandb
 from rl_yahtzee.callbacks import (
-    YahtzeeMetricsCallback,
-    ProfilingCallback,
     OptunaPruningCallback,
-    ScenarioEvalCallback,
+    ProfilingCallback,
     RolloutYahtzeeCounter,
+    ScenarioEvalCallback,
+    YahtzeeMetricsCallback,
 )
 from rl_yahtzee.dual_head_policy import DualHeadMaskablePolicy
 from rl_yahtzee.feature_extractor import YahtzeeFeatureExtractor
@@ -62,7 +61,7 @@ def train(
     net_arch_dim=256,
     vf_coef=0.5,
     # Optuna pruning
-    trial: Optional[optuna.Trial] = None,
+    trial: optuna.Trial | None = None,
     prune_eval_freq: int = 100_000,
     prune_n_eval_games: int = 20,
 ):
@@ -142,9 +141,7 @@ def train(
         # Update optimizer's learning rate directly
         for param_group in model.policy.optimizer.param_groups:
             param_group["lr"] = learning_rate
-        print(
-            f"Model loaded successfully. Continuing training with lr={learning_rate}."
-        )
+        print(f"Model loaded successfully. Continuing training with lr={learning_rate}.")
     else:
         print("Creating new MaskablePPO model with DualHeadMaskablePolicy...")
 
@@ -188,9 +185,7 @@ def train(
     profiling_callback = ProfilingCallback(log_freq=1, verbose=1)
     scenario_callback = ScenarioEvalCallback(eval_freq=10000, verbose=1)
     rollout_counter = RolloutYahtzeeCounter(verbose=1)
-    callbacks.extend(
-        [yahtzee_callback, profiling_callback, scenario_callback, rollout_counter]
-    )
+    callbacks.extend([yahtzee_callback, profiling_callback, scenario_callback, rollout_counter])
 
     # Add Optuna pruning callback if trial is provided
     if trial is not None:
@@ -223,22 +218,14 @@ def train(
 
 def main():
     parser = argparse.ArgumentParser(description="Train Yahtzee RL agent")
-    parser.add_argument(
-        "--timesteps", type=int, default=1_000_000, help="Total timesteps"
-    )
+    parser.add_argument("--timesteps", type=int, default=1_000_000, help="Total timesteps")
     parser.add_argument("--lr", type=float, default=3e-4, help="Learning rate")
     parser.add_argument("--batch-size", type=int, default=64, help="Batch size")
     parser.add_argument("--gamma", type=float, default=1.0, help="Discount factor")
-    parser.add_argument(
-        "--ent-coef", type=float, default=0.01, help="Entropy coefficient"
-    )
-    parser.add_argument(
-        "--gae-lambda", type=float, default=0.95, help="GAE lambda parameter"
-    )
+    parser.add_argument("--ent-coef", type=float, default=0.01, help="Entropy coefficient")
+    parser.add_argument("--gae-lambda", type=float, default=0.95, help="GAE lambda parameter")
     parser.add_argument("--n-steps", type=int, default=2048, help="Steps per update")
-    parser.add_argument(
-        "--n-envs", type=int, default=4, help="Number of parallel environments"
-    )
+    parser.add_argument("--n-envs", type=int, default=4, help="Number of parallel environments")
     parser.add_argument(
         "--yahtzee-boost-prob",
         type=float,
@@ -246,9 +233,7 @@ def main():
         help="Probability of forcing yahtzee on full dice rolls (for debugging)",
     )
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    parser.add_argument(
-        "--project", type=str, default="yahtzee-rl", help="WandB project name"
-    )
+    parser.add_argument("--project", type=str, default="yahtzee-rl", help="WandB project name")
     parser.add_argument(
         "--save-path", type=str, default="models/ppo_yahtzee", help="Model save path"
     )

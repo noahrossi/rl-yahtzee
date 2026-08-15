@@ -1,6 +1,5 @@
 """Test Stable Baselines3 integration with the Yahtzee environment."""
 
-import pytest
 from stable_baselines3.common.env_checker import check_env
 
 from rl_yahtzee.yahtzee_env import YahtzeeEnv

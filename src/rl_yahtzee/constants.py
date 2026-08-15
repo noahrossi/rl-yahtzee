@@ -25,7 +25,7 @@ UPPER_SECTION_BONUS_POINTS = 35
 #   sorted dice (lets the policy commit to a coherent keep pattern instead of 5
 #   independent Bernoullis that can only express product distributions)
 # - 13 category choices
-NUM_KEEP_PATTERNS = 2 ** NUM_DICE  # 32
+NUM_KEEP_PATTERNS = 2**NUM_DICE  # 32
 ACTION_SPACE_NVEC = [NUM_KEEP_PATTERNS, NUM_CATEGORIES]
 DICE_ACTION_DIM = NUM_KEEP_PATTERNS  # 32 (single categorical keep-mask head)
 ACTION_MASK_SIZE = sum(ACTION_SPACE_NVEC)  # 45
@@ -38,8 +38,11 @@ OBS_ROLL_COUNTER_DIM = MAX_ROLLS_PER_TURN  # 3
 OBS_BONUS_PROGRESS_DIM = 1
 OBS_TURN_PROGRESS_DIM = 1
 OBSERVATION_DIM = (
-    OBS_DICE_DIM + OBS_SCORECARD_DIM + OBS_ROLL_COUNTER_DIM +
-    OBS_BONUS_PROGRESS_DIM + OBS_TURN_PROGRESS_DIM
+    OBS_DICE_DIM
+    + OBS_SCORECARD_DIM
+    + OBS_ROLL_COUNTER_DIM
+    + OBS_BONUS_PROGRESS_DIM
+    + OBS_TURN_PROGRESS_DIM
 )  # 48
 
 # Observation indices

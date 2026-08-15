@@ -2,9 +2,10 @@
 Unit tests for yahtzee_env.py
 """
 
-import pytest
 import numpy as np
+import pytest
 from gymnasium import spaces
+
 from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 
@@ -67,9 +68,6 @@ class TestRerollActions:
         """Test that dice decisions work on Roll 1 and auto-advance to Roll 2."""
         env = YahtzeeEnv()
         obs, _ = env.reset(seed=42)
-
-        # Get initial dice
-        initial_dice = env.dice.copy()
 
         # Re-roll all dice: keep-pattern 0 (keep nothing), category ignored on Rolls 1-2
         action = np.array([0, 0])  # Category value ignored
@@ -480,13 +478,11 @@ class TestDualHeadBehavior:
         env.roll_counter = 2
         env.dice = np.array([1, 1, 1, 1, 1])  # Yahtzee
 
-        initial_dice = env.dice.copy()
-
         # Try to reroll dice on Roll 3 (keep-pattern should be ignored)
         action = np.array([0, 11])  # Keep-pattern 0 (ignored) + Yahtzee category
         obs, reward, terminated, truncated, info = env.step(action)
 
-        # Should have scored Yahtzee, dice unchanged before scoring
+        # The keep-pattern was ignored, so scoring saw the untouched Yahtzee dice
         assert reward == 50.0 / 50.0  # Yahtzee = 50 points
         assert info["scorecard"][43] == 50  # Category 11 = action 43
 
@@ -552,7 +548,7 @@ class TestSetState:
         played.reset(seed=7)
         played.step(np.array([0b00011, 0]))  # Roll 1 -> keep two smallest
         played.step(np.array([0b11000, 0]))  # Roll 2 -> keep two largest
-        played.step(np.array([0, 12]))       # Roll 3 -> score Chance
+        played.step(np.array([0, 12]))  # Roll 3 -> score Chance
 
         rebuilt = YahtzeeEnv()
         rebuilt_obs = rebuilt.set_state(
@@ -565,7 +561,7 @@ class TestSetState:
     def test_recomputes_upper_bonus(self):
         env = YahtzeeEnv()
         scorecard = {i: -1 for i in range(32, 45)}
-        for action, score in zip(range(32, 38), [3, 6, 9, 12, 15, 18]):  # sums to 63
+        for action, score in zip(range(32, 38), [3, 6, 9, 12, 15, 18], strict=False):  # sums to 63
             scorecard[action] = score
 
         env.set_state([1, 2, 3, 4, 5], scorecard, 2, 6)
@@ -585,7 +581,7 @@ class TestVisualizerEncodingParity:
         from rl_yahtzee.visualizer import build_observation_and_masks
 
         scorecard = {i: -1 for i in range(32, 45)}
-        scorecard[32] = 3   # Aces
+        scorecard[32] = 3  # Aces
         scorecard[36] = 20  # Fives
 
         obs, masks = build_observation_and_masks([3, 3, 3, 5, 6], scorecard, 1, 2)
@@ -601,7 +597,7 @@ class TestVisualizerEncodingParity:
         from rl_yahtzee.visualizer import build_observation_and_masks
 
         scorecard = {i: -1 for i in range(32, 45)}
-        scorecard[32] = 3   # Aces filled
+        scorecard[32] = 3  # Aces filled
         scorecard[36] = 20  # Fives filled
 
         obs, _ = build_observation_and_masks([3, 3, 3, 5, 6], scorecard, 1, 2)

@@ -6,11 +6,8 @@ This solves the gradient leakage problem where masked action dimensions still
 contribute to the policy gradient even when they have no effect on the environment.
 """
 
-from typing import Optional
-
 import torch as th
 from sb3_contrib.common.maskable.distributions import (
-    MaskableCategorical,
     MaskableMultiCategoricalDistribution,
 )
 
@@ -54,7 +51,9 @@ class DualHeadMultiCategoricalDistribution(MaskableMultiCategoricalDistribution)
         split_masks = th.split(masks_tensor, list(self.action_dims), dim=1)
 
         self.active_dims = []
-        for i, (distribution, mask) in enumerate(zip(self.distributions, split_masks)):
+        for i, (distribution, mask) in enumerate(
+            zip(self.distributions, split_masks, strict=False)
+        ):
             # Check if any action is valid in this dimension
             # mask shape: (batch, dim_size) - check if any True values exist
             if mask.any():
@@ -130,6 +129,4 @@ class DualHeadMultiCategoricalDistribution(MaskableMultiCategoricalDistribution)
         (the value won't matter since it's ignored by the environment).
         """
         assert len(self.distributions) > 0, "Must set distribution parameters"
-        return th.stack(
-            [th.argmax(dist.probs, dim=1) for dist in self.distributions], dim=1
-        )
+        return th.stack([th.argmax(dist.probs, dim=1) for dist in self.distributions], dim=1)

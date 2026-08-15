@@ -5,31 +5,31 @@ Runs games with human-readable output using rich formatting.
 
 import argparse
 from pathlib import Path
-from sb3_contrib import MaskablePPO
+
+import numpy as np
 from rich.console import Console
-from rich.table import Table
 from rich.panel import Panel
 from rich.progress import track
-import numpy as np
+from rich.table import Table
+from sb3_contrib import MaskablePPO
 
 from rl_yahtzee.constants import (
-    CATEGORY_ACTION_START,
     CATEGORY_ACTION_END,
-    NUM_TURNS,
+    CATEGORY_ACTION_START,
     MAX_ROLLS_PER_TURN,
+    NUM_TURNS,
 )
-from rl_yahtzee.yahtzee_env import YahtzeeEnv
 from rl_yahtzee.yahtzee_engine import (
     CATEGORIES,
+    UPPER_SECTION_BONUS,
     UPPER_SECTION_INDICES,
-    format_dice,
     calculate_score,
     calculate_upper_section_total,
-    split_kept_rerolled,
-    UPPER_SECTION_BONUS,
+    format_dice,
     get_category_name,
+    split_kept_rerolled,
 )
-
+from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
 console = Console()
 
@@ -193,7 +193,9 @@ def evaluate(model_path, n_games=10, verbose=True):
     turns_completed_list = []
     games_completed = 0
 
-    for i in track(range(n_games), description="Playing games...") if not verbose else range(n_games):
+    for i in (
+        track(range(n_games), description="Playing games...") if not verbose else range(n_games)
+    ):
         final_score, turns_completed = play_game(model, env, game_num=i + 1, verbose=verbose)
         scores.append(final_score)
         turns_completed_list.append(turns_completed)
@@ -234,7 +236,9 @@ def main():
     parser = argparse.ArgumentParser(description="Evaluate trained Yahtzee RL agent")
     parser.add_argument("model_path", type=str, help="Path to trained model")
     parser.add_argument("--n-games", type=int, default=10, help="Number of games to play")
-    parser.add_argument("--quiet", action="store_true", help="Only show summary, not individual games")
+    parser.add_argument(
+        "--quiet", action="store_true", help="Only show summary, not individual games"
+    )
 
     args = parser.parse_args()
 

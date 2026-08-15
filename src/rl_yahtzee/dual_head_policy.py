@@ -10,7 +10,7 @@ The custom distribution ensures gradients only flow through the active head.
 """
 
 from functools import partial
-from typing import Any, Optional, Union
+from typing import Any
 
 import numpy as np
 import torch as th
@@ -62,15 +62,15 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         observation_space: spaces.Space,
         action_space: spaces.Space,
         lr_schedule: Schedule,
-        net_arch: Optional[Union[list[int], dict[str, list[int]]]] = None,
+        net_arch: list[int] | dict[str, list[int]] | None = None,
         activation_fn: type[nn.Module] = nn.Tanh,
         ortho_init: bool = True,
-        features_extractor_class: type[BaseFeaturesExtractor] = None,
-        features_extractor_kwargs: Optional[dict[str, Any]] = None,
+        features_extractor_class: type[BaseFeaturesExtractor] | None = None,
+        features_extractor_kwargs: dict[str, Any] | None = None,
         share_features_extractor: bool = True,
         normalize_images: bool = True,
         optimizer_class: type[th.optim.Optimizer] = th.optim.Adam,
-        optimizer_kwargs: Optional[dict[str, Any]] = None,
+        optimizer_kwargs: dict[str, Any] | None = None,
     ):
         # Store action dims before calling super().__init__
         # Expected action space: MultiDiscrete([32, 13])
@@ -82,6 +82,7 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         # Import default features extractor if not provided
         if features_extractor_class is None:
             from stable_baselines3.common.torch_layers import FlattenExtractor
+
             features_extractor_class = FlattenExtractor
 
         super().__init__(

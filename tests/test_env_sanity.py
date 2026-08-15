@@ -1,7 +1,6 @@
 """Sanity checks for the Yahtzee environment."""
 
 import numpy as np
-import pytest
 
 from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
@@ -30,10 +29,7 @@ class TestEnvSanity:
         max_steps = 100  # Safety limit
 
         while steps < max_steps:
-            # Get valid actions from mask
-            mask = env.action_masks()
-
-            # Sample a valid action
+            # Deliberately unmasked: exercises the env against arbitrary actions
             action = env.action_space.sample()
 
             obs, reward, terminated, truncated, info = env.step(action)

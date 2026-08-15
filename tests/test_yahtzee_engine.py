@@ -2,19 +2,18 @@
 Unit tests for yahtzee_engine.py
 """
 
-import pytest
 from rl_yahtzee.yahtzee_engine import (
-    score_upper_section,
-    score_three_of_a_kind,
-    score_four_of_a_kind,
-    score_full_house,
-    score_small_straight,
-    score_large_straight,
-    score_yahtzee,
-    score_chance,
     calculate_score,
     calculate_upper_section_total,
     check_upper_section_bonus,
+    score_chance,
+    score_four_of_a_kind,
+    score_full_house,
+    score_large_straight,
+    score_small_straight,
+    score_three_of_a_kind,
+    score_upper_section,
+    score_yahtzee,
 )
 
 
@@ -137,11 +136,11 @@ class TestCalculateScore:
     def test_lower_section_categories(self):
         dice = [3, 3, 3, 2, 2]
         assert calculate_score(dice, 38) == 13  # Three of a Kind
-        assert calculate_score(dice, 39) == 0   # Four of a Kind
+        assert calculate_score(dice, 39) == 0  # Four of a Kind
         assert calculate_score(dice, 40) == 25  # Full House
-        assert calculate_score(dice, 41) == 0   # Small Straight
-        assert calculate_score(dice, 42) == 0   # Large Straight
-        assert calculate_score(dice, 43) == 0   # Yahtzee
+        assert calculate_score(dice, 41) == 0  # Small Straight
+        assert calculate_score(dice, 42) == 0  # Large Straight
+        assert calculate_score(dice, 43) == 0  # Yahtzee
         assert calculate_score(dice, 44) == 13  # Chance
 
 
@@ -150,9 +149,9 @@ class TestUpperSectionBonus:
 
     def test_bonus_not_earned(self):
         scorecard = {
-            32: 3,   # Aces
-            33: 6,   # Twos
-            34: 9,   # Threes
+            32: 3,  # Aces
+            33: 6,  # Twos
+            34: 9,  # Threes
             35: 12,  # Fours
             36: 15,  # Fives
             37: 18,  # Sixes (total = 63, but not all filled)
@@ -166,12 +165,12 @@ class TestUpperSectionBonus:
         }
         total = calculate_upper_section_total(scorecard)
         assert total == 63
-        assert check_upper_section_bonus(scorecard) == True
+        assert check_upper_section_bonus(scorecard)
 
     def test_bonus_earned(self):
         scorecard = {
-            32: 4,   # Aces
-            33: 8,   # Twos
+            32: 4,  # Aces
+            33: 8,  # Twos
             34: 12,  # Threes
             35: 16,  # Fours
             36: 20,  # Fives
@@ -186,14 +185,14 @@ class TestUpperSectionBonus:
         }
         total = calculate_upper_section_total(scorecard)
         assert total == 84
-        assert check_upper_section_bonus(scorecard) == True
+        assert check_upper_section_bonus(scorecard)
 
     def test_bonus_below_threshold(self):
         scorecard = {
-            32: 2,   # Aces
-            33: 4,   # Twos
-            34: 6,   # Threes
-            35: 8,   # Fours
+            32: 2,  # Aces
+            33: 4,  # Twos
+            34: 6,  # Threes
+            35: 8,  # Fours
             36: 10,  # Fives
             37: 12,  # Sixes (total = 42)
             38: -1,
@@ -206,10 +205,10 @@ class TestUpperSectionBonus:
         }
         total = calculate_upper_section_total(scorecard)
         assert total == 42
-        assert check_upper_section_bonus(scorecard) == False
+        assert not check_upper_section_bonus(scorecard)
 
     def test_empty_scorecard(self):
         scorecard = {i: -1 for i in range(32, 45)}
         total = calculate_upper_section_total(scorecard)
         assert total == 0
-        assert check_upper_section_bonus(scorecard) == False
+        assert not check_upper_section_bonus(scorecard)

@@ -15,16 +15,15 @@ from stable_baselines3.common.callbacks import BaseCallback
 
 import wandb
 from rl_yahtzee.constants import (
-    NUM_DICE,
-    DICE_FACES,
-    NUM_CATEGORIES,
-    OBSERVATION_DIM,
     ACTION_MASK_SIZE,
-    OBS_SCORECARD_START,
-    OBS_SCORECARD_END,
-    OBS_ROLL_COUNTER_END,
-    MASK_CATEGORY_START,
+    DICE_FACES,
     MASK_CATEGORY_END,
+    MASK_CATEGORY_START,
+    NUM_CATEGORIES,
+    NUM_DICE,
+    OBS_ROLL_COUNTER_END,
+    OBS_SCORECARD_START,
+    OBSERVATION_DIM,
 )
 from rl_yahtzee.yahtzee_env import YahtzeeEnv
 
@@ -43,7 +42,7 @@ class YahtzeeMetricsCallback(BaseCallback):
 
     def _on_step(self) -> bool:
         # Track scoring roll for each scoring action
-        for i, info in enumerate(self.locals.get("infos", [])):
+        for info in self.locals.get("infos", []):
             if "scoring_roll" in info:
                 self.episode_scoring_rolls.append(info["scoring_roll"])
 
@@ -63,28 +62,23 @@ class YahtzeeMetricsCallback(BaseCallback):
                 self.episode_count += 1
 
                 # Log to WandB every 100 episodes (if WandB is enabled)
-                if self.episode_count % 100 == 0 and len(self.episode_final_scores) > 0:
-                    if wandb.run is not None:
-                        metrics = {
-                            "game/final_score_mean": np.mean(
-                                self.episode_final_scores[-100:]
-                            ),
-                            "game/final_score_std": np.std(
-                                self.episode_final_scores[-100:]
-                            ),
-                            "game/final_score_max": np.max(
-                                self.episode_final_scores[-100:]
-                            ),
-                            "game/upper_section_bonus_rate": self.episode_upper_bonus_count
-                            / self.episode_count,
-                        }
-                        if len(self.episode_scoring_rolls) > 0:
-                            metrics["game/avg_roll_when_scoring"] = np.mean(
-                                self.episode_scoring_rolls[
-                                    -1300:
-                                ]  # ~100 episodes * 13 scores
-                            )
-                        wandb.log(metrics, step=self.num_timesteps)
+                if (
+                    self.episode_count % 100 == 0
+                    and self.episode_final_scores
+                    and wandb.run is not None
+                ):
+                    metrics = {
+                        "game/final_score_mean": np.mean(self.episode_final_scores[-100:]),
+                        "game/final_score_std": np.std(self.episode_final_scores[-100:]),
+                        "game/final_score_max": np.max(self.episode_final_scores[-100:]),
+                        "game/upper_section_bonus_rate": self.episode_upper_bonus_count
+                        / self.episode_count,
+                    }
+                    if len(self.episode_scoring_rolls) > 0:
+                        metrics["game/avg_roll_when_scoring"] = np.mean(
+                            self.episode_scoring_rolls[-1300:]  # ~100 episodes x 13 scores
+                        )
+                    wandb.log(metrics, step=self.num_timesteps)
 
         return True
 
@@ -149,38 +143,22 @@ class ProfilingCallback(BaseCallback):
         overhead_time = self.total_time - self.rollout_time - self.train_time
 
         # Compute percentages
-        rollout_pct = (
-            (self.rollout_time / self.total_time * 100) if self.total_time > 0 else 0
-        )
-        train_pct = (
-            (self.train_time / self.total_time * 100) if self.total_time > 0 else 0
-        )
-        overhead_pct = (
-            (overhead_time / self.total_time * 100) if self.total_time > 0 else 0
-        )
+        rollout_pct = (self.rollout_time / self.total_time * 100) if self.total_time > 0 else 0
+        train_pct = (self.train_time / self.total_time * 100) if self.total_time > 0 else 0
+        overhead_pct = (overhead_time / self.total_time * 100) if self.total_time > 0 else 0
 
         # Compute throughput
-        steps_per_sec = (
-            self.num_timesteps / self.total_time if self.total_time > 0 else 0
-        )
+        steps_per_sec = self.num_timesteps / self.total_time if self.total_time > 0 else 0
 
         # Log to WandB (if enabled)
         if wandb.run is not None:
             wandb.log(
                 {
                     # Time breakdowns (milliseconds)
-                    "perf/rollout_time_ms": self.rollout_time
-                    * 1000
-                    / self.updates_since_log,
-                    "perf/train_time_ms": self.train_time
-                    * 1000
-                    / self.updates_since_log,
-                    "perf/overhead_time_ms": overhead_time
-                    * 1000
-                    / self.updates_since_log,
-                    "perf/total_time_ms": self.total_time
-                    * 1000
-                    / self.updates_since_log,
+                    "perf/rollout_time_ms": self.rollout_time * 1000 / self.updates_since_log,
+                    "perf/train_time_ms": self.train_time * 1000 / self.updates_since_log,
+                    "perf/overhead_time_ms": overhead_time * 1000 / self.updates_since_log,
+                    "perf/total_time_ms": self.total_time * 1000 / self.updates_since_log,
                     # Utilization percentages
                     "perf/rollout_pct": rollout_pct,
                     "perf/train_pct": train_pct,
@@ -286,7 +264,7 @@ class ScenarioEvalCallback(BaseCallback):
             obs[i * DICE_FACES + 0] = 1.0  # die value 1 → offset 0
 
         # Scorecard: all available (1.0)
-        obs[OBS_SCORECARD_START:OBS_SCORECARD_START + NUM_CATEGORIES] = 1.0
+        obs[OBS_SCORECARD_START : OBS_SCORECARD_START + NUM_CATEGORIES] = 1.0
 
         # Roll counter: roll 3 → index 45 (OBS_ROLL_COUNTER_END - 1)
         obs[OBS_ROLL_COUNTER_END - 1] = 1.0
@@ -308,9 +286,7 @@ class ScenarioEvalCallback(BaseCallback):
 
     def _get_category_probs(self) -> np.ndarray:
         """Extract category choice probabilities from the model."""
-        obs_tensor = (
-            th.as_tensor(self.scenario_obs).float().unsqueeze(0).to(self.model.device)
-        )
+        obs_tensor = th.as_tensor(self.scenario_obs).float().unsqueeze(0).to(self.model.device)
 
         with th.no_grad():
             # Use policy.get_distribution which handles action masks properly
@@ -341,7 +317,8 @@ class ScenarioEvalCallback(BaseCallback):
 
                 if self.verbose:
                     print(
-                        f"Scenario eval @ {self.num_timesteps}: P(score yahtzee | [1,1,1,1,1]) = {yahtzee_prob:.4f}"
+                        f"Scenario eval @ {self.num_timesteps}: "
+                        f"P(score yahtzee | [1,1,1,1,1]) = {yahtzee_prob:.4f}"
                     )
             except Exception as e:
                 if self.verbose:
@@ -362,7 +339,7 @@ class RolloutYahtzeeCounter(BaseCallback):
 
     def _is_yahtzee_obs(self, obs: np.ndarray) -> bool:
         """Check if observation represents a yahtzee (all 5 dice same value)."""
-        # Dice are in first 30 dims: 5 dice × 6 one-hot
+        # Dice are in first 30 dims: 5 dice x 6 one-hot
         dice_values = []
         for i in range(NUM_DICE):
             die_onehot = obs[i * DICE_FACES : (i + 1) * DICE_FACES]
@@ -389,9 +366,7 @@ class RolloutYahtzeeCounter(BaseCallback):
             wandb.log(
                 {
                     "rollout/yahtzee_count": yahtzee_count,
-                    "rollout/yahtzee_rate": yahtzee_count / total_obs
-                    if total_obs > 0
-                    else 0,
+                    "rollout/yahtzee_rate": yahtzee_count / total_obs if total_obs > 0 else 0,
                 },
                 step=self.num_timesteps,
             )

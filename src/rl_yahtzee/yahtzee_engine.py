@@ -8,12 +8,10 @@ import numpy as np
 
 from rl_yahtzee.constants import (
     CATEGORY_ACTION_START,
-    CATEGORY_ACTION_END,
-    UPPER_SECTION_BONUS_THRESHOLD,
-    UPPER_SECTION_BONUS_POINTS,
     NUM_DICE,
+    UPPER_SECTION_BONUS_POINTS,
+    UPPER_SECTION_BONUS_THRESHOLD,
 )
-
 
 # Category indices (for actions 32-44)
 CATEGORIES = {

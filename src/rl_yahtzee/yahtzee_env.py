@@ -2,39 +2,37 @@
 Gymnasium environment for Yahtzee.
 """
 
-import gymnasium as gym
-from gymnasium import spaces
-import numpy as np
 from collections.abc import Sequence
-from typing import Any, Optional
+from typing import ClassVar
+
+import gymnasium as gym
+import numpy as np
+from gymnasium import spaces
 
 from rl_yahtzee.constants import (
-    NUM_DICE,
-    DICE_FACES,
-    NUM_CATEGORIES,
-    NUM_TURNS,
-    CATEGORY_ACTION_START,
-    CATEGORY_ACTION_END,
-    UPPER_SECTION_BONUS_THRESHOLD,
-    ACTION_SPACE_NVEC,
     ACTION_MASK_SIZE,
-    OBSERVATION_DIM,
-    OBS_DICE_DIM,
-    OBS_SCORECARD_START,
-    OBS_ROLL_COUNTER_START,
-    OBS_BONUS_PROGRESS_IDX,
-    OBS_TURN_PROGRESS_IDX,
-    MASK_DICE_END,
+    ACTION_SPACE_NVEC,
+    CATEGORY_ACTION_END,
+    CATEGORY_ACTION_START,
+    DICE_FACES,
     MASK_CATEGORY_START,
+    MASK_DICE_END,
     MAX_YAHTZEE_SCORE,
+    NUM_DICE,
+    NUM_TURNS,
+    OBS_BONUS_PROGRESS_IDX,
+    OBS_ROLL_COUNTER_START,
+    OBS_SCORECARD_START,
+    OBS_TURN_PROGRESS_IDX,
+    OBSERVATION_DIM,
+    UPPER_SECTION_BONUS_THRESHOLD,
 )
 from rl_yahtzee.yahtzee_engine import (
-    calculate_score,
-    check_upper_section_bonus,
-    calculate_upper_section_total,
-    decode_keep_action_sorted,
     UPPER_SECTION_BONUS,
-    CATEGORIES,
+    calculate_score,
+    calculate_upper_section_total,
+    check_upper_section_bonus,
+    decode_keep_action_sorted,
 )
 
 
@@ -57,11 +55,11 @@ class YahtzeeEnv(gym.Env):
         - 47: Turn progress = turns_completed / 13 (range [0, 1])
     """
 
-    metadata = {"render_modes": ["human"]}
+    metadata: ClassVar[dict[str, list[str]]] = {"render_modes": ["human"]}
 
     def __init__(
         self,
-        render_mode: Optional[str] = None,
+        render_mode: str | None = None,
         invalid_move_penalty: float = 0.0,
         yahtzee_boost_prob: float = 0.0,
     ):
@@ -96,7 +94,7 @@ class YahtzeeEnv(gym.Env):
         self.np_random = None
         self.seed()
 
-    def seed(self, seed: Optional[int] = None):
+    def seed(self, seed: int | None = None):
         """Set random seed."""
         self.np_random, seed = gym.utils.seeding.np_random(seed)
         return [seed]
@@ -111,7 +109,7 @@ class YahtzeeEnv(gym.Env):
             return self.np_random.integers(1, DICE_FACES + 1, size=NUM_DICE, dtype=np.int32)
 
     def reset(
-        self, seed: Optional[int] = None, options: Optional[dict] = None
+        self, seed: int | None = None, options: dict | None = None
     ) -> tuple[np.ndarray, dict]:
         """Reset the environment to start a new game."""
         super().reset(seed=seed)
@@ -281,10 +279,9 @@ class YahtzeeEnv(gym.Env):
             reward = float(score)
 
             # Check for upper section bonus
-            if not self.upper_bonus_earned:
-                if check_upper_section_bonus(self.scorecard):
-                    reward += UPPER_SECTION_BONUS
-                    self.upper_bonus_earned = True
+            if not self.upper_bonus_earned and check_upper_section_bonus(self.scorecard):
+                reward += UPPER_SECTION_BONUS
+                self.upper_bonus_earned = True
 
             # Update game state
             self.total_score += int(reward)
