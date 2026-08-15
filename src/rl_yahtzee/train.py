@@ -59,7 +59,7 @@ def train(
     features_dim=128,
     net_arch_layers=2,
     net_arch_dim=256,
-    vf_coef=0.5,
+    vf_coef=0.1,
     # Optuna pruning
     trial: optuna.Trial | None = None,
     prune_eval_freq: int = 100_000,

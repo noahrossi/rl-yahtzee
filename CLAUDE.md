@@ -43,12 +43,9 @@ uv run viz
 
 **`src/rl_yahtzee/dual_head_policy.py`** - Custom MaskableActorCriticPolicy with:
 - Separate dice head (32 outputs: one categorical over all 2^5 keep patterns) and category head (13 outputs)
-- Uses `DualHeadMultiCategoricalDistribution` to exclude masked dimensions from loss
-
-**`src/rl_yahtzee/dual_head_distribution.py`** - Custom distribution that:
-- Tracks which action dimensions are active based on masking
-- Excludes fully-masked dimensions from log_prob and entropy calculations
-- Ensures gradients only flow through the active head
+- Uses sb3-contrib's stock `MaskableMultiCategoricalDistribution`; a fully-masked
+  row contributes zero log_prob and zero entropy, so the inactive head gets no
+  gradient without a custom distribution
 
 **`src/rl_yahtzee/yahtzee_engine.py`** - Game logic:
 - Scoring functions for all 13 categories

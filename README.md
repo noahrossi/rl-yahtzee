@@ -38,7 +38,6 @@ rl-yahtzee/
 │       ├── yahtzee_env.py        # Gymnasium environment
 │       ├── feature_extractor.py  # Custom feature extractor for policy network
 │       ├── dual_head_policy.py   # Custom MaskableActorCriticPolicy with separate action heads
-│       ├── dual_head_distribution.py # Custom distribution excluding masked dimensions from loss
 │       ├── callbacks.py          # Training callbacks (metrics, profiling, pruning)
 │       ├── train.py              # Training script (train)
 │       ├── eval.py               # Evaluation script (eval)
@@ -239,7 +238,7 @@ The environment uses **phase-based action masking** with the dual-head architect
 - Keep patterns (indices 0-31): **All masked**
 - Scoring categories (indices 32-44): Unfilled categories enabled
 
-The custom `DualHeadMultiCategoricalDistribution` excludes fully-masked dimensions from log_prob and entropy calculations, ensuring gradients only flow through the active head during training.
+Because sb3-contrib's `MaskableCategorical` gives a fully-masked row zero log_prob and zero entropy, the inactive head contributes nothing to the loss and receives no gradient on that sample. The stock `MaskableMultiCategoricalDistribution` therefore already provides the clean gradient separation the dual-head design needs, and no custom distribution is required.
 
 ## Metrics Tracked
 

@@ -6,7 +6,9 @@ This policy has two action heads:
 - Category head (13 outputs): 13 scoring categories
 
 Only one head is active per step based on game phase, controlled by action masking.
-The custom distribution ensures gradients only flow through the active head.
+sb3-contrib's MaskableCategorical already zeroes the log_prob and entropy
+contribution of fully-masked rows, so the inactive head contributes nothing to
+the loss and receives no gradient without any further intervention.
 """
 
 from functools import partial
@@ -19,8 +21,6 @@ from sb3_contrib.common.maskable.policies import MaskableActorCriticPolicy
 from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 from stable_baselines3.common.type_aliases import Schedule
 from torch import nn
-
-from rl_yahtzee.dual_head_distribution import DualHeadMultiCategoricalDistribution
 
 
 class DualHeadActionNet(nn.Module):
@@ -53,8 +53,10 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
     - Category head: Linear(latent_dim, 13) for 13 categories
     - Value head: Linear(latent_dim, 1)
 
-    Uses DualHeadMultiCategoricalDistribution to exclude fully-masked dimensions
-    from log_prob/entropy calculations, ensuring clean gradient flow.
+    The action distribution is sb3-contrib's stock MaskableMultiCategoricalDistribution,
+    installed by the parent class. On Roll 3 every keep pattern is masked, and a
+    fully-masked row contributes exactly zero to both log_prob and entropy, so the
+    dice head is inert on those samples (and vice versa on Rolls 1-2).
     """
 
     def __init__(
@@ -108,12 +110,8 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         """
         self._build_mlp_extractor()
 
-        # Calculate dimensions for each head
         # Action space: MultiDiscrete([32, 13])
-        # Dice head: all dims except the last (the 32-way keep-mask) = 32 total
-        # Category head: last dimension = 13
-        dice_dim = sum(self.action_dims[:-1])  # 32
-        category_dim = self.action_dims[-1]  # 13
+        dice_dim, category_dim = self.action_dims
 
         # Create separate action heads
         self.dice_net = nn.Linear(self.mlp_extractor.latent_dim_pi, dice_dim)
@@ -125,8 +123,8 @@ class DualHeadMaskablePolicy(MaskableActorCriticPolicy):
         # Value network (unchanged)
         self.value_net = nn.Linear(self.mlp_extractor.latent_dim_vf, 1)
 
-        # Use our custom distribution
-        self.action_dist = DualHeadMultiCategoricalDistribution(self.action_dims)
+        # self.action_dist is the stock MaskableMultiCategoricalDistribution the
+        # parent installed in __init__; only the action net is replaced here.
 
         # Apply orthogonal initialization
         if self.ortho_init:
