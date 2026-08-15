@@ -184,6 +184,25 @@ def decode_keep_action_sorted(action: int, dice: list[int]) -> list[bool]:
     return original_keep_mask
 
 
+def split_kept_rerolled(keep_action: int, dice: list[int]) -> tuple[list[int], list[int]]:
+    """
+    Split the sorted dice into the values a keep pattern keeps and rerolls.
+
+    Args:
+        keep_action: Integer 0-31; bit i selects the i-th sorted die
+        dice: List of 5 dice values
+
+    Returns:
+        (kept_values, rerolled_values), each in sorted order
+    """
+    sorted_dice = sorted(dice)
+    keep_bits = [(keep_action >> i) & 1 for i in range(NUM_DICE)]
+
+    kept = [sorted_dice[i] for i in range(NUM_DICE) if keep_bits[i]]
+    rerolled = [sorted_dice[i] for i in range(NUM_DICE) if not keep_bits[i]]
+    return kept, rerolled
+
+
 def calculate_upper_section_total(scorecard: dict[int, int]) -> int:
     """Calculate the total score for the upper section."""
     total = 0
@@ -297,12 +316,7 @@ def format_multidiscrete_action(action, dice: list[int], roll_counter: int) -> s
         Human-readable string describing the action
     """
     if roll_counter < 2:  # Rolls 1-2: apply the keep-mask pattern
-        keep_action = int(action[0])
-        sorted_dice = sorted(dice)
-        keep_bits = [(keep_action >> i) & 1 for i in range(NUM_DICE)]
-
-        kept_values = [sorted_dice[i] for i in range(NUM_DICE) if keep_bits[i]]
-        reroll_values = [sorted_dice[i] for i in range(NUM_DICE) if not keep_bits[i]]
+        kept_values, reroll_values = split_kept_rerolled(int(action[0]), dice)
 
         if len(reroll_values) == 0:
             return "Kept all dice"

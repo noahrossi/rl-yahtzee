@@ -12,13 +12,21 @@ from rich.panel import Panel
 from rich.progress import track
 import numpy as np
 
+from rl_yahtzee.constants import (
+    CATEGORY_ACTION_START,
+    CATEGORY_ACTION_END,
+    NUM_TURNS,
+    MAX_ROLLS_PER_TURN,
+)
 from rl_yahtzee.yahtzee_env import YahtzeeEnv
 from rl_yahtzee.yahtzee_engine import (
     CATEGORIES,
+    UPPER_SECTION_INDICES,
     format_dice,
+    calculate_score,
     calculate_upper_section_total,
+    split_kept_rerolled,
     UPPER_SECTION_BONUS,
-    format_multidiscrete_action,
     get_category_name,
 )
 
@@ -33,7 +41,7 @@ def format_scorecard_table(scorecard, upper_bonus_earned=False):
     table.add_column("Score", justify="right", style="green", width=10)
 
     # Upper section
-    for action in range(32, 38):
+    for action in UPPER_SECTION_INDICES:
         name = CATEGORIES[action]
         score = scorecard[action]
         score_str = "---" if score == -1 else str(score)
@@ -48,7 +56,7 @@ def format_scorecard_table(scorecard, upper_bonus_earned=False):
     table.add_row("", "", style="dim")
 
     # Lower section
-    for action in range(38, 45):
+    for action in range(UPPER_SECTION_INDICES[-1] + 1, CATEGORY_ACTION_END):
         name = CATEGORIES[action]
         score = scorecard[action]
         score_str = "---" if score == -1 else str(score)
@@ -65,14 +73,14 @@ def format_scorecard_table(scorecard, upper_bonus_earned=False):
 
 
 def format_action_description(action, dice, roll_counter):
-    """Format a human-readable description of a MultiDiscrete([32, 13]) action."""
-    if roll_counter < 2:  # Rolls 1-2: apply the keep-mask pattern
-        keep_action = int(action[0])
-        sorted_dice = sorted(dice)
-        keep_bits = [(keep_action >> i) & 1 for i in range(5)]
+    """
+    Format a rich-markup description of a MultiDiscrete([32, 13]) action.
 
-        kept_values = [sorted_dice[i] for i in range(5) if keep_bits[i]]
-        reroll_values = [sorted_dice[i] for i in range(5) if not keep_bits[i]]
+    Mirrors yahtzee_engine.format_multidiscrete_action, but colourised for the
+    terminal; both share the keep-pattern decoding in split_kept_rerolled.
+    """
+    if roll_counter < 2:  # Rolls 1-2: apply the keep-mask pattern
+        kept_values, reroll_values = split_kept_rerolled(int(action[0]), dice)
 
         if len(reroll_values) == 0:
             return "[yellow]Kept all dice[/yellow]"
@@ -83,9 +91,7 @@ def format_action_description(action, dice, roll_counter):
     else:  # Roll 3: scoring
         category_choice = int(action[1])
         category_name = get_category_name(category_choice)
-        category_action = 32 + category_choice
-        from rl_yahtzee.yahtzee_engine import calculate_score
-        score = calculate_score(dice, category_action)
+        score = calculate_score(dice, CATEGORY_ACTION_START + category_choice)
         return f"[yellow]Scored in '{category_name}'[/yellow]: [green]{score} points[/green]"
 
 
@@ -117,7 +123,10 @@ def play_game(model, env, game_num=1, verbose=True):
         roll_num = info["roll_counter"]
 
         if verbose:
-            console.print(f"\n[bold]Turn {info['turns_completed'] + 1}/13, Roll {roll_num}/3[/bold]")
+            console.print(
+                f"\n[bold]Turn {info['turns_completed'] + 1}/{NUM_TURNS}, "
+                f"Roll {roll_num}/{MAX_ROLLS_PER_TURN}[/bold]"
+            )
             console.print(f"Dice: {format_dice(dice)}")
 
         # Get action from model (with action masking)
@@ -149,10 +158,12 @@ def play_game(model, env, game_num=1, verbose=True):
         console.print(format_scorecard_table(info["scorecard"], info["upper_bonus_earned"]))
         console.print("=" * 60)
 
-        if turns_completed == 13:
+        if turns_completed == NUM_TURNS:
             console.print(f"[bold green]Game completed! Final score: {final_score}[/bold green]")
         else:
-            console.print(f"[bold red]Game ended early (turn {turns_completed}/13)[/bold red]")
+            console.print(
+                f"[bold red]Game ended early (turn {turns_completed}/{NUM_TURNS})[/bold red]"
+            )
             console.print(f"[bold red]Final score: {final_score}[/bold red]")
 
     return final_score, turns_completed
@@ -187,7 +198,7 @@ def evaluate(model_path, n_games=10, verbose=True):
         scores.append(final_score)
         turns_completed_list.append(turns_completed)
 
-        if turns_completed == 13:
+        if turns_completed == NUM_TURNS:
             games_completed += 1
 
         if verbose:
@@ -213,7 +224,7 @@ def evaluate(model_path, n_games=10, verbose=True):
     console.print(f"Min score: {stats['min_score']:.0f}")
     console.print(f"Max score: {stats['max_score']:.0f}")
     console.print(f"Median score: {stats['median_score']:.1f}")
-    console.print(f"Mean turns completed: {stats['mean_turns_completed']:.1f}/13")
+    console.print(f"Mean turns completed: {stats['mean_turns_completed']:.1f}/{NUM_TURNS}")
     console.print("=" * 60)
 
     return stats
