@@ -3,6 +3,8 @@ Yahtzee game engine with pure Python logic for scoring and state management.
 """
 
 from collections import Counter
+from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 
@@ -104,6 +106,31 @@ def score_chance(dice: list[int]) -> int:
     return sum(dice)
 
 
+# Lower-section scorers, in category order (Three of a Kind through Chance)
+_LOWER_SECTION_SCORERS = (
+    score_three_of_a_kind,
+    score_four_of_a_kind,
+    score_full_house,
+    score_small_straight,
+    score_large_straight,
+    score_yahtzee,
+    score_chance,
+)
+
+# Maps each category action (32-44) to the function that scores it
+CATEGORY_SCORERS: dict[int, Callable[[list[int]], int]] = {
+    # Aces through Sixes score the sum of dice showing 1 through 6
+    **{
+        CATEGORY_ACTION_START + offset: partial(score_upper_section, number=offset + 1)
+        for offset in range(6)
+    },
+    **{
+        CATEGORY_ACTION_START + 6 + offset: scorer
+        for offset, scorer in enumerate(_LOWER_SECTION_SCORERS)
+    },
+}
+
+
 def calculate_score(dice: list[int], category_action: int) -> int:
     """
     Calculate the score for a given dice roll and category.
@@ -115,34 +142,11 @@ def calculate_score(dice: list[int], category_action: int) -> int:
     Returns:
         Score for that category
     """
-    if category_action == 32:  # Aces
-        return score_upper_section(dice, 1)
-    elif category_action == 33:  # Twos
-        return score_upper_section(dice, 2)
-    elif category_action == 34:  # Threes
-        return score_upper_section(dice, 3)
-    elif category_action == 35:  # Fours
-        return score_upper_section(dice, 4)
-    elif category_action == 36:  # Fives
-        return score_upper_section(dice, 5)
-    elif category_action == 37:  # Sixes
-        return score_upper_section(dice, 6)
-    elif category_action == 38:  # Three of a Kind
-        return score_three_of_a_kind(dice)
-    elif category_action == 39:  # Four of a Kind
-        return score_four_of_a_kind(dice)
-    elif category_action == 40:  # Full House
-        return score_full_house(dice)
-    elif category_action == 41:  # Small Straight
-        return score_small_straight(dice)
-    elif category_action == 42:  # Large Straight
-        return score_large_straight(dice)
-    elif category_action == 43:  # Yahtzee
-        return score_yahtzee(dice)
-    elif category_action == 44:  # Chance
-        return score_chance(dice)
-    else:
-        raise ValueError(f"Invalid category action: {category_action}")
+    try:
+        scorer = CATEGORY_SCORERS[category_action]
+    except KeyError:
+        raise ValueError(f"Invalid category action: {category_action}") from None
+    return scorer(dice)
 
 
 def decode_keep_action_sorted(action: int, dice: list[int]) -> list[bool]:
