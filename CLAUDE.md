@@ -8,6 +8,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Run all tests
 uv run pytest
 
+# Lint and format (CI enforces both)
+uv run ruff check .
+uv run ruff format --check .
+
 # Run a single test file
 uv run pytest tests/test_yahtzee_env.py -v
 

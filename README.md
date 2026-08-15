@@ -67,6 +67,22 @@ uv run pytest -v
 uv run pytest tests/test_yahtzee_engine.py
 ```
 
+### Linting and Formatting
+
+```bash
+# Lint
+uv run ruff check .
+
+# Auto-fix what can be fixed
+uv run ruff check --fix .
+
+# Format
+uv run ruff format .
+```
+
+CI runs the linter, the formatter check, and the test suite on Python 3.10 and
+3.12 for every push to `main` and every pull request.
+
 ### Training
 
 Train a PPO agent on Yahtzee:

@@ -263,30 +263,6 @@ def format_scorecard(scorecard: dict[int, int]) -> str:
     return "\n".join(lines)
 
 
-def decode_multidiscrete_action(action, dice: list[int]):
-    """
-    Decode MultiDiscrete action into keep/reroll decisions and category choice.
-
-    Args:
-        action: Array-like of shape (2,) from MultiDiscrete([32, 13])
-        dice: Current dice values (5 integers)
-
-    Returns:
-        tuple: (keep_mask, category_action)
-            - keep_mask: Boolean list for original die positions (True=keep, False=reroll)
-            - category_action: Integer 32-44 for scoring category
-    """
-    keep_action = int(action[0])  # 0-31 keep-mask pattern over sorted dice
-    category_choice = int(action[1])  # 0-12 = categories
-
-    keep_mask = decode_keep_action_sorted(keep_action, dice)
-
-    # Map category choice to action index (0→32, 1→33, ..., 12→44)
-    category_action = 32 + category_choice
-
-    return keep_mask, category_action
-
-
 def get_category_name(category_choice: int) -> str:
     """
     Get human-readable name for category choice.
