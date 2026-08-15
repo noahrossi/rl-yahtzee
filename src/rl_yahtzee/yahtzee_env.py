@@ -5,6 +5,7 @@ Gymnasium environment for Yahtzee.
 import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
+from collections.abc import Sequence
 from typing import Any, Optional
 
 from rl_yahtzee.constants import (
@@ -135,6 +136,37 @@ class YahtzeeEnv(gym.Env):
         info = self._get_info()
 
         return observation, info
+
+    def set_state(
+        self,
+        dice: Sequence[int],
+        scorecard: dict[int, int],
+        roll_counter: int,
+        turns_completed: int,
+    ) -> np.ndarray:
+        """
+        Overwrite the game state and return the resulting observation.
+
+        Intended for tooling that needs to construct arbitrary positions — the
+        visualizer's manual mode, tests — rather than for normal play. Routing
+        such tools through here keeps them from reimplementing (and drifting
+        from) the observation encoding in _get_observation.
+
+        Args:
+            dice: 5 dice values (1-6), in any order
+            scorecard: Maps category action (32-44) to score, -1 for empty
+            roll_counter: 0 = Roll 1, 1 = Roll 2, 2 = Roll 3
+            turns_completed: Number of categories already scored (0-13)
+
+        Returns:
+            The observation for the resulting state
+        """
+        self.dice = np.asarray(dice, dtype=np.int32)
+        self.scorecard = dict(scorecard)
+        self.roll_counter = roll_counter
+        self.turns_completed = turns_completed
+        self.upper_bonus_earned = check_upper_section_bonus(self.scorecard)
+        return self._get_observation()
 
     def _get_observation(self) -> np.ndarray:
         """

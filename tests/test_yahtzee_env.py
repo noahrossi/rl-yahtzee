@@ -542,3 +542,74 @@ class TestEdgeCases:
 
         for key in required_keys:
             assert key in info
+
+
+class TestSetState:
+    """Test set_state, the public hook tooling uses to build arbitrary positions."""
+
+    def test_reproduces_an_equivalently_played_state(self):
+        played = YahtzeeEnv()
+        played.reset(seed=7)
+        played.step(np.array([0b00011, 0]))  # Roll 1 -> keep two smallest
+        played.step(np.array([0b11000, 0]))  # Roll 2 -> keep two largest
+        played.step(np.array([0, 12]))       # Roll 3 -> score Chance
+
+        rebuilt = YahtzeeEnv()
+        rebuilt_obs = rebuilt.set_state(
+            played.dice, played.scorecard, played.roll_counter, played.turns_completed
+        )
+
+        np.testing.assert_array_equal(rebuilt_obs, played._get_observation())
+        np.testing.assert_array_equal(rebuilt.action_masks(), played.action_masks())
+
+    def test_recomputes_upper_bonus(self):
+        env = YahtzeeEnv()
+        scorecard = {i: -1 for i in range(32, 45)}
+        for action, score in zip(range(32, 38), [3, 6, 9, 12, 15, 18]):  # sums to 63
+            scorecard[action] = score
+
+        env.set_state([1, 2, 3, 4, 5], scorecard, 2, 6)
+
+        assert env.upper_bonus_earned is True
+
+
+class TestVisualizerEncodingParity:
+    """
+    Guard against the visualizer's manual mode drifting from the env encoding.
+
+    Manual mode once reimplemented _get_observation and fell behind it, feeding
+    the model a stale encoding for the scorecard and bonus-progress dimensions.
+    """
+
+    def test_manual_mode_matches_env_observation(self):
+        from rl_yahtzee.visualizer import build_observation_and_masks
+
+        scorecard = {i: -1 for i in range(32, 45)}
+        scorecard[32] = 3   # Aces
+        scorecard[36] = 20  # Fives
+
+        obs, masks = build_observation_and_masks([3, 3, 3, 5, 6], scorecard, 1, 2)
+
+        reference = YahtzeeEnv()
+        expected_obs = reference.set_state([3, 3, 3, 5, 6], scorecard, 1, 2)
+
+        np.testing.assert_array_equal(obs, expected_obs)
+        np.testing.assert_array_equal(masks, reference.action_masks())
+
+    def test_manual_mode_encoding_semantics(self):
+        """Pin the semantics that drifted, independently of the env implementation."""
+        from rl_yahtzee.visualizer import build_observation_and_masks
+
+        scorecard = {i: -1 for i in range(32, 45)}
+        scorecard[32] = 3   # Aces filled
+        scorecard[36] = 20  # Fives filled
+
+        obs, _ = build_observation_and_masks([3, 3, 3, 5, 6], scorecard, 1, 2)
+
+        # Scorecard dims are an availability mask: 0.0 filled, 1.0 available
+        assert obs[30] == 0.0  # Aces, filled
+        assert obs[34] == 0.0  # Fives, filled
+        assert obs[31] == 1.0  # Twos, available
+
+        # Bonus progress counts up toward the threshold, not down from it
+        assert obs[46] == pytest.approx(23 / 63)

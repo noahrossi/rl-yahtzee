@@ -36,11 +36,8 @@ from rl_yahtzee.eval import format_action_description
 from rl_yahtzee.feature_extractor import YahtzeeFeatureExtractor
 from rl_yahtzee.constants import (
     ACTION_SPACE_NVEC,
-    ACTION_MASK_SIZE,
     MASK_DICE_END,
     MASK_CATEGORY_START,
-    CATEGORY_ACTION_START,
-    CATEGORY_ACTION_END,
     NUM_KEEP_PATTERNS,
 )
 
@@ -233,73 +230,21 @@ def get_value_estimate(
 # MANUAL MODE
 # =============================================================================
 
-def build_observation_from_widgets(
+def build_observation_and_masks(
     dice_values: list[int],
     scorecard: dict[int, int],
     roll_counter: int,
     turns_completed: int
-) -> np.ndarray:
+) -> tuple[np.ndarray, np.ndarray]:
     """
-    Construct normalized 48-dim observation from UI widgets.
-    Mirrors the logic in YahtzeeEnv._get_observation().
+    Build the observation and action mask for a manually constructed state.
+
+    Delegates to YahtzeeEnv rather than reimplementing the encoding, so manual
+    mode cannot drift from the representation the model was trained on.
     """
-    obs = np.zeros(48, dtype=np.float32)
-
-    # Dice: sorted one-hot encoding (5 dice x 6 values = 30 dimensions)
-    sorted_dice = sorted(dice_values)
-    for i, die_value in enumerate(sorted_dice):
-        obs[i * 6 + (die_value - 1)] = 1.0
-
-    # Scorecard (30-42): -1 for empty, score/50 for filled
-    for i, category_action in enumerate(range(32, 45)):
-        score = scorecard[category_action]
-        obs[30 + i] = -1.0 if score == -1 else score / 50.0
-
-    # Roll counter (43-45): one-hot
-    obs[43 + roll_counter] = 1.0
-
-    # Bonus progress (46): (63 - upper_sum) / 63
-    upper_sum = calculate_upper_section_total(scorecard)
-    obs[46] = (63.0 - upper_sum) / 63.0
-
-    # Turn progress (47): turns_completed / 13
-    obs[47] = turns_completed / 13.0
-
-    return obs
-
-
-def build_action_masks_from_widgets(
-    scorecard: dict[int, int],
-    roll_counter: int
-) -> np.ndarray:
-    """
-    Build action mask array for MultiDiscrete space matching YahtzeeEnv.action_masks().
-
-    Shape: (45,) = sum([32, 13])
-    Layout:
-        - Indices 0-31: Keep-mask patterns (2^5 keep/reroll combinations)
-        - Indices 32-44: Category selection (13 scoring categories)
-
-    Dual-head masking:
-        - Rolls 1-2: Only the keep-mask enabled
-        - Roll 3: Only category selection enabled
-    """
-    # Initialize all masks to False
-    mask = np.zeros(ACTION_MASK_SIZE, dtype=np.bool_)
-
-    if roll_counter < 2:  # Rolls 1-2: keep-mask only
-        # Every keep pattern is always legal (indices 0-31)
-        mask[0:MASK_DICE_END] = True
-        # Categories are masked (indices 32-44 stay False)
-
-    else:  # Roll 3: category selection only
-        # Keep patterns masked (indices 0-31 stay False)
-        # Enable unfilled scoring categories (indices 32-44)
-        for i, category_action in enumerate(range(CATEGORY_ACTION_START, CATEGORY_ACTION_END)):
-            if scorecard[category_action] == -1:  # Empty
-                mask[MASK_CATEGORY_START + i] = True
-
-    return mask
+    env = YahtzeeEnv()
+    obs = env.set_state(dice_values, scorecard, roll_counter, turns_completed)
+    return obs, env.action_masks()
 
 
 def render_manual_mode():
@@ -416,16 +361,11 @@ def render_manual_mode():
                 st.session_state.manual_scorecard[action] = -1
 
     # Build observation and masks
-    obs = build_observation_from_widgets(
+    obs, action_masks = build_observation_and_masks(
         st.session_state.manual_dice,
         st.session_state.manual_scorecard,
         st.session_state.manual_roll_counter,
         st.session_state.manual_turns_completed
-    )
-
-    action_masks = build_action_masks_from_widgets(
-        st.session_state.manual_scorecard,
-        st.session_state.manual_roll_counter
     )
 
     # Show observation details
